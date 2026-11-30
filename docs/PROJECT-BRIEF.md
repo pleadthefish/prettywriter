@@ -22,7 +22,10 @@ Principles that shape every decision:
 - **Minimal formatting, on purpose.** No toolbar, no menus, no formatting buttons.
   Writing is plain text with Markdown, rendered live. Rich-text features need
   Drew's sign-off.
-- **First drafts.** It's built for getting words down, not for layout or publishing.
+- **Composing first.** Getting words down stays the focus. PrettyWriter also
+  *sends* finished work to Drew's site and to Substack drafts, without becoming a
+  layout tool. (Approved by Drew 2026-11-30; it replaced "First drafts: not for
+  layout or publishing.")
 - **Atmosphere.** Full-screen backgrounds are Drew's own 35mm film photographs,
   plus typewriter fonts and optional synthesized typing sounds.
 - **Personal tool first.** Drew is the main user. Distribution, multi-user
@@ -171,13 +174,16 @@ for v2.
 
 ### Next up
 
-1. **Publishing essays, endnotes included.** Finished essays go to Substack, Drew's
-   website, or both, and must look clean there, endnotes included. Copy or export as
-   formatted text (Substack, Medium, Word) was already the next planned project. How
-   essays currently get to Substack and the website (paste or file; what the website
-   is built on) is still an open question, and it decides what this produces.
-2. **Paste conversion.** Turn rich HTML pasted from the web into Markdown.
-3. **Print shop checkout.** Open decisions:
+1. **Publishing hub, Phase A** (spec:
+   `docs/superpowers/specs/2026-11-25-publishing-hub-design.md`). A Markdown ↔ HTML
+   converter that handles endnotes; ⌘⇧C copies as rich text for Substack; ⌘E HTML
+   export goes through the converter.
+2. **Paste conversion** (part of Phase A). Rich content pasted from the web, Google
+   Docs or Substack becomes Markdown by default; ⌘⇧V pastes plain text.
+3. **Later phases (v2 desktop app only).** Two-way sync with Substack *drafts*, and
+   publishing to Drew's site (static HTML on Cloudflare Pages). PrettyWriter never
+   publishes on Substack: final polish and the decision to publish happen there.
+4. **Print shop checkout.** Open decisions:
    - Where the Printful API key lives. It must never ship in client-side code, so
      probably a serverless function.
    - Checkout: Stripe + Printful directly, or a link to a Printful-connected
@@ -221,7 +227,11 @@ localStorage.
 
 - Toolbars, menus or formatting buttons.
 - Formatting shortcuts like ⌘B for bold (⌘B is "next background").
-- Accounts, cloud sync or a backend for the writing itself.
+- Accounts, cloud sync or a backend for the writing itself. The source of truth is
+  always the local file; Substack and the site are places writing is *sent to*, not
+  storage. (Wording approved by Drew 2026-11-30.)
+- Publishing on Substack from PrettyWriter. It may create and update Substack
+  drafts only.
 
 ---
 

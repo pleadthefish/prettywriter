@@ -1,6 +1,6 @@
 # Status: PrettyWriter
 
-*Updated 2026-11-25 · Branch: `main` · Tag: `v1.0` · committed · pushed to `origin/main` (live on GitHub Pages)*
+*Updated 2026-11-30 · Branch: `main` · Tag: `v1.0` · doc edits uncommitted*
 
 ## Pick up here
 Run `/pickup [goal]`. To run the project: `python3 -m http.server 8000`, then open http://localhost:8000.
@@ -10,7 +10,7 @@ Full background for a fresh assistant: `docs/PROJECT-BRIEF.md`. Publishing plan:
 ## Where we are
 The endnotes drafting side is complete: notes now manage themselves, and the Ideas panel shows them.
 Shortcuts were reworked for fullscreen use, and Find (⌘F) was added. All of it is on `main` and live.
-Next big piece: publishing (Phase A of the publishing hub spec), waiting on Drew's answers.
+Next big piece: publishing (Phase A of the publishing hub spec), now unblocked.
 
 ## Latest work
 1. **Self-managing endnotes** (2026-11-25, `efc5a1b`). Typing `[^label]` by hand adds
@@ -55,11 +55,13 @@ Next big piece: publishing (Phase A of the publishing hub spec), waiting on Drew
 
    If ⌃⌃ does nothing, check whether macOS Dictation is set to "Press Control Key Twice".
 2. **Publishing Phase A** (spec §5): `markdownToHtml` / `htmlToMarkdown` with endnotes,
-   ⌘⇧C rich copy, paste conversion, and ⌘E routed through the converter. Blocked on the
-   §9 questions below.
-3. **Bring `main`'s editor work into `v2-tauri`** when v2 resumes. This now includes
-   endnotes, Find and the new shortcuts. The Tauri shell needs Rust; DiskAdapter and the
-   build are still to do.
+   ⌘⇧C rich copy, paste conversion (on by default, ⌘⇧V plain), and ⌘E routed through
+   the converter. **Unblocked** (2026-11-30). Test early whether Safari fires a paste
+   event for ⌘⇧V.
+3. **v2 desktop app,** when it resumes. Plan: `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`
+   (rebuilt 2026-11-30). The next wave is M, bringing `main` into `v2-tauri`; the
+   recommendation is to rebuild the branch on current `main`. The Tauri shell (Wave A)
+   needs Rust installed first.
 4. CLAUDE.md's "Current work in progress" still covers only the print shop. Add publishing
    there.
 5. Optional cleanup:
@@ -68,17 +70,29 @@ Next big piece: publishing (Phase A of the publishing hub spec), waiting on Drew
    - consider ignoring `.claude/worktrees/`.
 
 ## Open questions
-- **Publishing spec §9** (Drew):
-  1. Approve the principle wording?
-  2. Is the URL pattern `drew-parrish.com/writing/<slug>`?
-  3. Should paste conversion be on by default, and which shortcut does a plain paste?
-  4. Until Phase 3, hold essays or backfill them?
-  5. Where in the vault does the docs folder go, and is the vault a git repo?
-  6. Where should the v2 cross-reference live?
+- **Publishing spec §9:** all answered on 2026-11-30 except these:
+  - **URL pattern:** waits on the site redesign's writing section (`/writing/<slug>` is a
+    placeholder). Needed only for Phase 3.
+  - **Docs folder in the vault, and whether the vault is a git repo:** to be decided.
+    Needed for v2's DiskAdapter and the Phase 1 ledger.
+  - **Site publish workflow:** publishing from PrettyWriter is the leading option; not
+    settled.
 - Does ⌃⌘F behave well in the Dock app, or does macOS take it? [?]
 - Print shop: where the Printful key lives, the checkout route, print-resolution files.
 
 ## Decisions
+- **Principles (2026-11-30):** §2 wording approved. `docs/PROJECT-BRIEF.md` now says
+  "Composing first" and rules out publishing on Substack. README and the manual change
+  when the features ship.
+- **Paste (2026-11-30):** rich pastes become Markdown by default. ⌘⇧V pastes plain text,
+  as in Google Docs and Word (Drew's preference over ⌘⌥⇧V).
+- **Substack (2026-11-30):** PrettyWriter creates and edits drafts only. Final polish and
+  the decision to publish happen in Substack.
+- **Site (2026-11-30):** publishing straight from PrettyWriter is the leading option; the
+  workflow isn't settled. Until site publishing exists, **backfill**: pieces published on
+  Substack are added to the site later with their original date.
+- **v2 plan (2026-11-30):** rebuilt as `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`,
+  now the authoritative v2 plan. The publishing spec's Phase 0 amendments are its Wave P.
 - **Projects shortcut (2026-11-25):** ⌃⌃.
   - Esc Esc failed in fullscreen, because the browser takes the first Esc.
   - ⌥⌥ opened a Claude desktop new-chat window system-wide.

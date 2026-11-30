@@ -1,16 +1,17 @@
 # Publishing Hub — Substack Sync + POSSE (Design)
 
 *Planned with Drew in Claude Desktop on 2026-11-24; filed in the repo 2026-11-25.
-Status: design approved in principle. Nothing built yet. The principle changes in §2
-still need Drew's sign-off.*
+Status: design approved in principle. Nothing built yet. Drew answered the §9 questions
+on 2026-11-30; the URL pattern waits on the site redesign and the vault folder is still
+to be decided (see §9).*
 
 ## 0. Rules for whoever builds this
 
 1. **Merge, don't duplicate.** Phase 0 overlaps the existing v2 work (branch `v2-tauri`).
-   That plan is authoritative; this spec only adds the amendments in §5, Phase 0. If
+   The v2 plan, `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`, is authoritative; this spec only adds the amendments in §5, Phase 0. If
    anything here contradicts it, stop and ask Drew rather than picking one.
-2. **Principle changes need Drew's sign-off** (§2). Don't edit README.md, the User Manual
-   or the principles in `docs/PROJECT-BRIEF.md` until he approves the wording.
+2. **Principle changes** (§2) were approved on 2026-11-30, and `docs/PROJECT-BRIEF.md`
+   has been updated. Change README.md and the User Manual only when the features ship.
 3. **`main` is the live app** Drew writes in daily, so Phase A changes there must be safe
    and tested. Every new shortcut updates all four places: `setupKeyboardShortcuts()`,
    the `.shortcuts-hint` bar, README.md and `User Manual/manual.txt`.
@@ -21,11 +22,10 @@ still need Drew's sign-off.*
 
 The handoff was written without the repo open. These points correct or sharpen it.
 
-- **There is no v2 plan file.** The original plan
-  (`~/.claude/plans/right-now-its-all-optimized-ocean.md`) is gone. What survives is the
-  "v2" section of `CLAUDE.md` on `v2-tauri` and §4 of `docs/PROJECT-BRIEF.md`. So the
-  Phase 0 amendments are recorded here, in §5. Where the v2 cross-reference should live
-  is an open question for Drew (§9).
+- **The v2 plan was rebuilt** (2026-11-30, Drew's choice in §9). The original plan
+  (`~/.claude/plans/right-now-its-all-optimized-ocean.md`) was lost. It now lives at
+  `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`, which carries the Phase 0
+  amendments as its Wave P.
 - **Endnotes exist now.** They shipped on `main` on 2026-11-24, after the planning
   session. The handoff's "Footnotes: not supported, defer" is out of date, and **endnotes
   are in scope for Phase A** (the conversion layer and its fixtures) and for Substack
@@ -43,10 +43,13 @@ The handoff was written without the repo open. These points correct or sharpen i
   date. The schema in §6 follows the codec.
 - **Shortcut check against `setupKeyboardShortcuts()`:**
   - ⌘⇧C, ⌘⇧D and ⌘⇧↵ are free.
-  - ⌘⌥⇧V has to match on `e.code === 'KeyV'`, because ⌥ changes `e.key` on a Mac.
-    It's also macOS's own "Paste and Match Style", which Safari and WebKit may handle
-    natively by delivering plain text only. If so, plain paste may need no custom code.
-  - Check that Safari doesn't claim ⌘⇧C or ⌘⇧D in the Dock web app.
+  - ⌘⇧V (plain paste, Drew's choice on 2026-11-30) is free in PrettyWriter.
+  - Check that Safari doesn't claim ⌘⇧C, ⌘⇧D or ⌘⇧V in the Dock web app. **Test early:**
+    Chrome treats ⌘⇧V as a native plain-text paste, but Safari may not fire a paste
+    event for it at all. If it doesn't, plain paste has to read the clipboard with
+    `navigator.clipboard.readText()`, and Safari asks for confirmation with a small
+    "Paste" bubble first. If that's too clumsy, fall back to ⌘⌥⇧V (macOS "Paste and Match
+    Style", matched on `e.code === 'KeyV'`) and ask Drew.
 - **The textarea fallback** has no parser, because CodeMirror and Lezer come from the same
   esm.sh imports. In fallback mode, ⌘⇧C copies plain text and says so, and paste
   conversion is off. ⌘E HTML export needs either the same behavior or a small
@@ -88,7 +91,11 @@ still no backend for the writing.
 | Substack sync | Two-way: push local edits, pull edits made in Substack's editor | Drew wants to edit in either place |
 | Conflicts | Three-way merge against the last-synced version. Non-overlapping changes merge automatically; overlapping ones go to Drew | Like a git merge; nothing is lost silently |
 | Site rendering | **The site renders Markdown.** PrettyWriter commits only `.md` files; the site's build makes the HTML | Keeps the site's design out of PrettyWriter; fits the Bureau build work |
-| Canonical URL | `https://drew-parrish.com/writing/<slug>` | Proposed; Drew to confirm |
+| Substack publishing | **Never from PrettyWriter.** It creates and edits drafts only; final polish and the decision to publish happen in Substack (Drew, 2026-11-30) | Drew's call |
+| Site publishing | Publish straight from PrettyWriter is the leading option; the workflow isn't settled (Drew, 2026-11-30) | Revisit when Phase 3 starts |
+| Paste conversion | **On by default:** rich pastes become Markdown. ⌘⇧V pastes plain text (Drew, 2026-11-30) | ⌘⇧V matches Google Docs and Word |
+| Canonical URL | `https://drew-parrish.com/writing/<slug>` as a placeholder | The exact pattern waits on the site redesign's writing section (Drew, 2026-11-30) |
+| Before site publishing exists | **Backfill:** a piece Drew publishes on Substack is added to the site later, with its original date and a canonical footer (Drew, 2026-11-30) | Substack publishing isn't held for the site |
 | Build order | Phase A (conversion) → v2 Tauri → ledger → Substack → site | Riskiest unknowns first; the site redesign isn't stable yet |
 | Secrets | macOS Keychain only | `.prettywriter/config.json` may sit inside the vault |
 
@@ -143,9 +150,9 @@ This is items 1 and 2 of the brief's "Next up", and the foundation for Substack 
 - **⌘⇧C copies as rich text.** Write `text/html` and `text/plain` to the clipboard
   together (`navigator.clipboard.write` with a `ClipboardItem`). Test in Safari and in
   Tauri's WebKit view. The keyboard shortcut counts as the user gesture Safari requires.
-- **Paste conversion:** when a paste contains `text/html`, convert it to Markdown.
-  Proposed: offer a plain-text paste as well (the Mac convention is ⌘⌥⇧V). **Confirm the
-  default and the shortcut with Drew.**
+- **Paste conversion (on by default):** when a paste contains `text/html`, convert it to
+  Markdown. **⌘⇧V** pastes plain text with no conversion (decided 2026-11-30; see the
+  Safari caveat under Reconciliation).
 
 **Acceptance and tests**
 - A **fixture set** of sample documents covering headings, bold, italic, strike, inline
@@ -159,7 +166,8 @@ This is items 1 and 2 of the brief's "Next up", and the foundation for Substack 
 
 ### Phase 0: v2 Tauri — amendments to the existing v2 work
 
-**Don't create a new plan.** The existing v2 work already covers the Tauri shell,
+**Don't create a new plan.** The rebuilt v2 plan
+(`docs/superpowers/plans/2026-11-30-v2-desktop-app.md`) already covers the Tauri shell,
 DiskAdapter, the Markdown + frontmatter codec (`pw-format.js`), merging the live editor
 into `v2-tauri`, bundling CodeMirror locally, and reconfiguring GitHub Pages before
 merging to `main`.
@@ -249,9 +257,9 @@ build step still needs extending to handle multiple pages.
    `substack_url`. The site page can then show an "Also on Substack" link (IndieWeb
    *u-syndication*).
 
-**Until Phase 3 ships (Drew to choose):** *hold* (keep the piece as a Substack draft and
-don't publish there yet) or *backfill* (publish on Substack now, then add the piece to the
-site later with its original date and a canonical footer).
+**Until Phase 3 ships: backfill** (Drew, 2026-11-30). Drew publishes on Substack when he
+chooses. Each piece is added to the site later, with its original date and a canonical
+footer. Phase 3 needs a backfill step for pieces already live on Substack.
 
 ## 6. Frontmatter schema (proposed; follows `pw-format.js`)
 
@@ -282,7 +290,7 @@ Separately, ⌘⇧P currently also toggles Projects (a known bug).
 | Shortcut | Action | Phase |
 |---|---|---|
 | ⌘⇧C | Copy as rich text | A |
-| ⌘⌥⇧V (proposed) | Paste as plain text, skipping conversion | A |
+| ⌘⇧V | Paste as plain text, skipping conversion | A |
 | ⌘⇧D | Substack drafts panel (link, import, new) | 2a |
 | ⌘S | Save, and push now if the document is linked | 2a |
 | ⌘⇧↵ then Enter | Publish to site (confirmation required) | 3 |
@@ -301,14 +309,20 @@ Separately, ⌘⇧P currently also toggles Projects (a known bug).
 
 ## 9. Open questions for Drew
 
-1. Approve the principle wording in §2?
-2. Confirm the URL pattern `drew-parrish.com/writing/<slug>`.
-3. Paste conversion: on by default? Which plain-paste shortcut?
-4. Until Phase 3: hold or backfill?
-5. Docs folder: where in the vault? Is the vault already a git repo?
-6. *(Added when filing)* There's no v2 plan file to cross-reference. Should the pointer
-   go in the v2 section of `CLAUDE.md` on `v2-tauri`, or should the v2 plan be rebuilt as
-   a file in `docs/superpowers/plans/`?
+1. ~~Approve the principle wording in §2?~~ **Approved 2026-11-30.**
+2. Confirm the URL pattern `drew-parrish.com/writing/<slug>`. **Waits on the site
+   redesign (2026-11-30):** the writing section isn't built yet, so the pattern stays a
+   placeholder. It only matters for Phase 3 (`canonical_url`).
+3. ~~Paste conversion: on by default? Which plain-paste shortcut?~~ **On by default;
+   ⌘⇧V pastes plain text (2026-11-30).**
+4. ~~Until Phase 3: hold or backfill?~~ **Backfill (2026-11-30).** PrettyWriter only
+   creates and edits Substack drafts; final polish and publishing happen in Substack, on
+   Drew's schedule. Pieces are added to the site later. Publishing to the site straight
+   from PrettyWriter looks right, but the site workflow isn't settled yet.
+5. Docs folder: where in the vault? Is the vault already a git repo? **To be decided
+   (2026-11-30).** It blocks only v2's DiskAdapter and the Phase 1 ledger.
+6. ~~Where should the v2 cross-reference live?~~ **Rebuild the v2 plan as its own file
+   (2026-11-30).** Done: `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`.
 
 ## 10. Out of scope
 
