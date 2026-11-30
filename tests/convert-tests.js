@@ -151,4 +151,112 @@ PASTE_FIXTURES.forEach(function(f) {
     });
 });
 
+// === COPY FOR SUBSTACK AND EXPORT (Task 4) ===
+
+// Replaces the app's clipboard with a recorder. Each write is {types, html, plain}.
+function stubClipboard() {
+    const writes = [];
+    Object.defineProperty(w.navigator.clipboard, 'write', { configurable: true, value: async function(items) {
+        // Record the call at once (headless virtual time can outrun blob reads), then fill it in.
+        for (const item of items) {
+            const rec = { types: item.types.slice() };
+            writes.push(rec);
+            if (item.types.indexOf('text/html') >= 0) rec.html = await (await item.getType('text/html')).text();
+            if (item.types.indexOf('text/plain') >= 0) rec.plain = await (await item.getType('text/plain')).text();
+        }
+    } });
+    Object.defineProperty(w.navigator.clipboard, 'writeText', { configurable: true, value: async function(text) {
+        writes.push({ types: ['text/plain'], plain: text });
+    } });
+    return writes;
+}
+
+function select(from, to) {
+    w.getEditorView().dispatch({ selection: { anchor: from, head: to } });
+}
+
+function statusText() {
+    return w.document.getElementById('wordCount').textContent;
+}
+
+test('withReferencedNotes', function() {
+    eq(w.withReferencedNotes('Two[^b].', 'One[^a]. Two[^b].\n\n[^a]: NA.\n[^b]: NB.'), 'Two[^b].\n\n[^b]: NB.');
+});
+
+test('copy whole document', async function() {
+    const writes = stubClipboard();
+    w.setEditorText('A[^1].\n\n[^1]: N.');
+    await w.copyRichText();
+    eq(writes.length, 1);
+    eq(writes[0].types, ['text/html', 'text/plain']);
+    eq(writes[0].html, w.markdownToHtml('A[^1].\n\n[^1]: N.').html);
+    eq(writes[0].plain, 'A[^1].\n\n[^1]: N.');
+    eq(statusText(), 'Copied for Substack');
+});
+
+test('copy selection with its notes', async function() {
+    const writes = stubClipboard();
+    const doc = 'One[^a]. Two[^b].\n\n[^a]: NA.\n[^b]: NB.';
+    w.setEditorText(doc);
+    select(doc.indexOf('Two'), doc.indexOf('Two') + 'Two[^b].'.length);
+    await w.copyRichText();
+    eq(writes[0].plain, 'Two[^b].\n\n[^b]: NB.');
+});
+
+test('⌘⇧C shortcut', async function() {
+    const writes = stubClipboard();
+    w.setEditorText('Some text.');
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'C', code: 'KeyC', metaKey: true, shiftKey: true, bubbles: true }));
+    await sleep(100);
+    eq(writes.length, 1);
+});
+
+test('nothing to copy', async function() {
+    const writes = stubClipboard();
+    w.setEditorText('');
+    await w.copyRichText();
+    eq(writes.length, 0);
+    eq(statusText(), 'Nothing to copy');
+});
+
+test('export menu copy option', async function() {
+    const writes = stubClipboard();
+    w.setEditorText('Menu copy.');
+    const menu = w.document.getElementById('exportMenu');
+    w.toggleExportMenu();
+    w.document.querySelector('.export-option[onclick="exportAs(\'substack\')"]').click();
+    await sleep(100);
+    eq(writes.length, 1);
+    eq(menu.classList.contains('visible'), false);
+    w.toggleExportMenu();
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: '4', code: 'Digit4', bubbles: true }));
+    await sleep(100);
+    eq(writes.length, 2);
+    eq(menu.classList.contains('visible'), false);
+});
+
+test('export html escapes', function() {
+    const page = w.buildExportHtml('**b** <x>', 't<1>');
+    eq(page.indexOf('<strong>b</strong> &lt;x&gt;') >= 0, true);
+    eq(page.indexOf('<title>t&lt;1&gt;</title>') >= 0, true);
+});
+
+test('fallback paragraphs', function() {
+    eq(w.plainParagraphsHtml('a<b\nc\n\nd'), '<p>a&lt;b<br>c</p>\n<p>d</p>');
+});
+
+test('long document converts in under 300 ms', function() {
+    const words = 'the quick brown fox jumps over a lazy dog while writers keep typing into the night again'.split(' ');
+    const paras = [];
+    for (let i = 0; i < 500; i++) paras.push(words.slice(0, 19).join(' ') + ' end[^n' + (i % 50) + '].');
+    const notes = [];
+    for (let k = 0; k < 50; k++) notes.push('[^n' + k + ']: Source number ' + k + ', p. ' + (k + 1) + '.');
+    const doc = paras.join('\n\n') + '\n\n' + notes.join('\n');
+    const t0 = performance.now();
+    const out = w.markdownToHtml(doc);
+    const ms = performance.now() - t0;
+    eq(out.html.indexOf('<li id="fn-50">') >= 0, true);
+    if (ms >= 300) throw new Error('took ' + Math.round(ms) + ' ms');
+});
+
 window.addEventListener('load', run);

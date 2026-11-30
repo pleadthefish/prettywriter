@@ -1549,7 +1549,7 @@
 
     <!-- KEYBOARD SHORTCUTS REMINDER -->
     <div class="shortcuts-hint">
-        ⌘K Ideas · ⌃⌃ Projects · ⌘\ History · ⌘P Prompt · ⌘B Background · ⌘E Export · ⌘/ Sound · ⌘S Save · ⌘F Find · ⌃⌘F Fullscreen
+        ⌘K Ideas · ⌃⌃ Projects · ⌘\ History · ⌘P Prompt · ⌘B Background · ⌘E Export · ⌘⇧C Copy for Substack · ⌘/ Sound · ⌘S Save · ⌘F Find · ⌃⌘F Fullscreen
     </div>
 
     <!-- PHOTO CREDIT -->
@@ -1622,6 +1622,10 @@
         <div class="export-option" onclick="exportAs('html')">
             <span class="export-option-label">HTML Document</span>
             <span class="export-option-key">3</span>
+        </div>
+        <div class="export-option" onclick="exportAs('substack')">
+            <span class="export-option-label">Copy for Substack</span>
+            <span class="export-option-key">4</span>
         </div>
         <div class="export-hint">Press number or click · Esc to cancel</div>
     </div>
@@ -3015,6 +3019,65 @@
             return md;
         }
 
+        // === COPY & PASTE ===
+        // ⌘⇧C (or Export → Copy for Substack) puts the document on the clipboard as rich
+        // text plus the Markdown. Nothing here talks to Substack: Drew pastes it himself.
+
+        // The selection, plus the note lines (from fullText) for references it doesn't define.
+        function withReferencedNotes(selection, fullText) {
+            const sel = scanFootnotes(selection), full = scanFootnotes(fullText);
+            const lines = [];
+            sel.numbers.forEach(function(n, label) {
+                const d = full.defs.get(label);
+                if (!sel.defs.has(label) && d) lines.push(fullText.slice(d.lineFrom, d.lineTo));
+            });
+            return lines.length ? selection.replace(/\s+$/, '') + '\n\n' + lines.join('\n') : selection;
+        }
+
+        // A short message where the word count sits, then the word count again.
+        let flashTimer = null;
+        function flashStatus(message) {
+            wordCountEl.textContent = message;
+            clearTimeout(flashTimer);
+            flashTimer = setTimeout(updateWordCount, 2000);
+        }
+
+        // Called straight from the key or click handler: Safari only allows clipboard
+        // writes inside the user's gesture.
+        function copyRichText() {
+            const view = getEditorView();
+            const full = getEditorText();
+            let text = full;
+            if (view && !view.state.selection.main.empty) {
+                const sel = view.state.selection.main;
+                text = withReferencedNotes(view.state.sliceDoc(sel.from, sel.to), full);
+            }
+            if (!text.trim()) {
+                flashStatus('Nothing to copy');
+                return Promise.resolve();
+            }
+            const failed = function(e) {
+                console.warn('Copy failed:', e && e.message);
+                flashStatus('Copy failed');
+            };
+            if (!getMarkdownParser()) {
+                return navigator.clipboard.writeText(text).then(function() {
+                    flashStatus('Copied as plain text');
+                }, failed);
+            }
+            const out = markdownToHtml(text);
+            const item = new ClipboardItem({
+                'text/html': new Blob([out.html], { type: 'text/html' }),
+                'text/plain': new Blob([text], { type: 'text/plain' })
+            });
+            return navigator.clipboard.write([item]).then(function() {
+                let message = 'Copied for Substack';
+                if (out.warnings.indexOf('tables') >= 0) message += ' · tables as plain text';
+                if (out.warnings.indexOf('unreferenced notes') >= 0) message += ' · unreferenced notes left out';
+                flashStatus(message);
+            }, failed);
+        }
+
 let ideas = [];
 let editingId = null;
 let exportMenuOpen = false;
@@ -3195,9 +3258,9 @@ async function init() {
                 const mod = e.metaKey || e.ctrlKey;
 
                 if (exportMenuOpen && !mod) {
-                    if (e.key >= '1' && e.key <= '3') {
+                    if (e.key >= '1' && e.key <= '4') {
                         e.preventDefault();
-                        const formats = ['txt', 'md', 'html'];
+                        const formats = ['txt', 'md', 'html', 'substack'];
                         exportAs(formats[parseInt(e.key) - 1]);
                         return;
                     }
@@ -3273,6 +3336,12 @@ async function init() {
                         e.preventDefault();
                         toggleFind(cmView);
                     }
+                }
+
+                // ⌘⇧C copies as rich text for Substack (endnotes included)
+                if (mod && e.shiftKey && !e.altKey && e.code === 'KeyC') {
+                    e.preventDefault();
+                    copyRichText();
                 }
 
                 // Endnotes: ⌘⇧6 (⌘^) inserts the next note, ⌘J jumps reference <-> note
@@ -4938,6 +5007,9 @@ async function init() {
                 case 'html':
                     exportHTML(text, filename);
                     break;
+                case 'substack':
+                    copyRichText();
+                    break;
             }
         }
 
@@ -4952,15 +5024,24 @@ async function init() {
         }
 
         function exportHTML(text, filename) {
-            const paragraphs = text.split('\n\n').map(para => 
-                `<p>${para.replace(/\n/g, '<br>')}</p>`
-            ).join('');
+            const blob = new Blob([buildExportHtml(text, filename)], { type: 'text/html' });
+            downloadBlob(blob, `${filename}.html`);
+        }
 
-            const html = `<!DOCTYPE html>
+        // Plain paragraphs, escaped: HTML export when the editor (and its parser) didn't load.
+        function plainParagraphsHtml(text) {
+            return text.split('\n\n').map(function(para) {
+                return '<p>' + escapeHtml(para).replace(/\n/g, '<br>') + '</p>';
+            }).join('\n');
+        }
+
+        function buildExportHtml(text, title) {
+            const body = getMarkdownParser() ? markdownToHtml(text).html : plainParagraphsHtml(text);
+            return `<!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>${filename}</title>
+    <title>${escapeHtml(title)}</title>
     <style>
         body {
             font-family: Georgia, serif;
@@ -4973,15 +5054,28 @@ async function init() {
         p {
             margin-bottom: 1.5em;
         }
+        blockquote {
+            margin: 0 0 1.5em;
+            padding-left: 1em;
+            border-left: 3px solid #ccc;
+            color: #555;
+        }
+        pre {
+            white-space: pre-wrap;
+            font-size: 0.9em;
+        }
+        sup {
+            line-height: 0;
+        }
+        img {
+            max-width: 100%;
+        }
     </style>
 </head>
 <body>
-${paragraphs}
+${body}
 </body>
 </html>`;
-            
-            const blob = new Blob([html], { type: 'text/html' });
-            downloadBlob(blob, `${filename}.html`);
         }
 
         function downloadBlob(blob, filename) {
