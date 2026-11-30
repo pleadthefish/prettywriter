@@ -329,4 +329,42 @@ test('⌘⇧V without a paste event', async function() {
     eq(w.getEditorText(), 'plain');
 });
 
+// === FINAL REVIEW FIXES ===
+
+test('fence in a quote keeps every line', function() {
+    eq(w.markdownToHtml('> ```\n> code\n> line2\n> ```').html, '<blockquote><pre><code>code\nline2</code></pre></blockquote>');
+});
+
+test('fence in a list keeps every line', function() {
+    eq(w.markdownToHtml('- item\n\n  ```\n  code\n\n    more\n  ```').html, '<ul><li>item<pre><code>code\n\n  more</code></pre></li></ul>');
+});
+
+test('notes pasted at the very end get their own section', function() {
+    w.setEditorText('Intro.\n\n');
+    paste({ html: '<p>Theirs<sup><a href="#fn-1">1</a></sup>.</p><ol><li id="fn-1">Their note.</li></ol>', plain: 'Theirs1.' });
+    eq(w.getEditorText(), 'Intro.\n\nTheirs[^1].\n\n[^1]: Their note.');
+});
+
+test('paste: google docs nested list', function() {
+    eq(w.htmlToMarkdown('<ul><li><p>One</p></li><ul><li><p>Nested</p></li></ul><li><p>Two</p></li></ul>'), '- One\n  - Nested\n- Two');
+});
+
+test('code editor html with italic comments stays plain', function() {
+    w.setEditorText('');
+    const html = '<div style="color: #d4d4d4;font-family: Menlo, Monaco, \'Courier New\', monospace;white-space: pre;">' +
+        '<div><span style="color: #c586c0;">if</span><span>  (a)  {</span></div>' +
+        '<div><span>    </span><span style="color: #6a9955;font-style: italic;">// comment</span></div><div><span>}</span></div></div>';
+    paste({ html: html, plain: 'if  (a)  {\n    // comment\n}' });
+    eq(w.getEditorText(), 'if  (a)  {\n    // comment\n}');
+});
+
+test('paste: adjacent bold runs merge', function() {
+    eq(w.htmlToMarkdown('<p><b>Hel</b><b>lo</b> world</p>'), '**Hello** world');
+    eq(w.htmlToMarkdown('<p><span style="font-weight:700">Hel</span><span style="font-weight:700">lo</span></p>'), '**Hello**');
+});
+
+test('paste: data images are dropped', function() {
+    eq(w.htmlToMarkdown('<p>a<img src="data:image/png;base64,AAAA" alt="x">b</p>'), 'ab');
+});
+
 window.addEventListener('load', run);

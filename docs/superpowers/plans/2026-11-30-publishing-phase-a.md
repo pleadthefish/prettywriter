@@ -530,7 +530,8 @@ git commit -m "Convert rich pastes to Markdown; ⌘⇧V pastes plain text"
      spec's fallback is ⌘⌥⇧V.
   3. Pasting from a web article, from Google Docs and from a Substack post (with
      footnotes) gives clean Markdown.
-  4. Safari doesn't claim ⌘⇧C or ⌘⇧V for itself.
+  4. Safari doesn't claim ⌘⇧C or ⌘⇧V for itself. (If Safari's Develop menu is on, its
+     "Start Element Selection" uses ⇧⌘C and may take it first.)
 - [ ] **Step 3: Fix what Step 2 finds.** For each fix, add a failing fixture first, then
   fix it, then rerun. The likeliest fix is the Substack footnote selectors in Task 3.
 - [ ] **Step 4: Write it up.**

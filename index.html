@@ -2772,8 +2772,16 @@
                 }
                 if (name === 'HorizontalRule') return '<hr>';
                 if (name === 'FencedCode') {
-                    const code = node.getChild('CodeText');
-                    return '<pre><code>' + (code ? escapeHtml(src.slice(code.from, code.to)) : '') + '</code></pre>';
+                    // Inside a quote or list item Lezer gives one CodeText per line (the
+                    // > and indent prefixes sit between them); blank lines have none.
+                    let code = '', prevEnd = -1;
+                    node.getChildren('CodeText').forEach(function(ct) {
+                        if (prevEnd >= 0) code += '\n'.repeat(Math.max(1, (src.slice(prevEnd, ct.from).match(/\n/g) || []).length));
+                        const text = src.slice(ct.from, ct.to).replace(/\n$/, '');   // a line's piece ends with its \n
+                        code += text;
+                        prevEnd = ct.from + text.length;
+                    });
+                    return '<pre><code>' + escapeHtml(code) + '</code></pre>';
                 }
                 if (name === 'Table') {
                     warn('tables');
@@ -2879,9 +2887,33 @@
                 return { open: marks.join(''), close: marks.reverse().join('') };
             }
 
+            // Edge whitespace goes outside the markers: "**word** next", never "**word **next".
+            function wrapMarks(mark, inner) {
+                if (!mark.open || !inner.trim()) return inner;
+                const lead = inner.match(/^\s*/)[0], trail = inner.match(/\s*$/)[0];
+                return lead + mark.open + inner.trim() + mark.close + trail;
+            }
+
+            // Neighbouring runs with the same formatting are joined first: Google Docs
+            // splits words into runs, and "**Hel****lo**" would show its asterisks.
             function inline(node) {
-                let out = '';
-                node.childNodes.forEach(function(c) { out += inlineNode(c); });
+                let out = '', run = null;
+                function flushRun() {
+                    if (run) out += wrapMarks(run.mark, run.inner);
+                    run = null;
+                }
+                node.childNodes.forEach(function(c) {
+                    const mark = c.nodeType === 1 && !/^(A|IMG|CODE|BR)$/.test(c.tagName) && !H2M_DROP.test(c.tagName) ? marksFor(c) : null;
+                    if (mark && mark.open) {
+                        const inner = inline(c);
+                        if (run && run.mark.open === mark.open) run.inner += inner;
+                        else { flushRun(); run = { mark: mark, inner: inner }; }
+                        return;
+                    }
+                    flushRun();
+                    out += inlineNode(c);
+                });
+                flushRun();
                 return out;
             }
 
@@ -2892,8 +2924,10 @@
                 if (H2M_DROP.test(tag)) return '';
                 if (tag === 'BR') return '\n';
                 if (tag === 'IMG') {
+                    // Only web images: a pasted data: image would be hundreds of KB of text
                     const src = el.getAttribute('src');
-                    return src ? '![' + (el.getAttribute('alt') || '') + '](' + src + ')' : '';
+                    if (!src || (/^[a-z][a-z0-9+.-]*:/i.test(src) && !/^https?:/i.test(src))) return '';
+                    return '![' + (el.getAttribute('alt') || '') + '](' + src + ')';
                 }
                 if (tag === 'CODE') {
                     const text = el.textContent;
@@ -2918,12 +2952,7 @@
                     const dest = /[\s()]/.test(href) ? '<' + href + '>' : href;
                     return lead + '[' + core + '](' + dest + ')' + trail;
                 }
-                const inner = inline(el);
-                const mark = marksFor(el);
-                if (!mark.open || !inner.trim()) return inner;
-                // Edge whitespace goes outside the markers: "**word** next", never "**word **next".
-                const lead = inner.match(/^\s*/)[0], trail = inner.match(/\s*$/)[0];
-                return lead + mark.open + inner.trim() + mark.close + trail;
+                return wrapMarks(marksFor(el), inline(el));
             }
 
             // An inline run becomes a paragraph: lines trimmed, block markers at line
@@ -2959,10 +2988,19 @@
                 const ordered = el.tagName === 'OL';
                 let n = parseInt(el.getAttribute('start'), 10) || 1;
                 const lines = [];
+                let lastIndent = '';
                 Array.from(el.children).forEach(function(li) {
+                    if (li.tagName === 'UL' || li.tagName === 'OL') {
+                        // Google Docs nests a list straight inside a list, not inside an li
+                        const nested = list(li).split('\n').map(function(line) { return line ? lastIndent + line : line; }).join('\n');
+                        if (lines.length) lines[lines.length - 1] += '\n' + nested;
+                        else lines.push(nested);
+                        return;
+                    }
                     if (li.tagName !== 'LI') return;
                     const marker = ordered ? (n++) + '. ' : '- ';
                     const indent = ' '.repeat(marker.length);
+                    lastIndent = indent;
                     const content = blocks(li).join('\n').split('\n').map(function(line, i) {
                         return i === 0 ? marker + line : (line ? indent + line : line);
                     }).join('\n');
@@ -3042,12 +3080,19 @@
 
         function htmlHasFormatting(html) {
             const body = new DOMParser().parseFromString(html, 'text/html').body;
+            // Code editors and terminals: monospace + white-space: pre. Their italic
+            // comments aren't formatting, and the plain text keeps the spacing.
+            const styled = Array.from(body.querySelectorAll('[style]'));
+            const codeLike = !body.querySelector('[id^="docs-internal-guid"]') && styled.some(function(el) {
+                return /^pre/.test(el.style.whiteSpace) && /mono|menlo|monaco|consolas|courier/i.test(el.style.fontFamily);
+            });
+            if (codeLike) return false;
             const tags = 'strong, b, em, i, s, del, strike, a[href], img, h1, h2, h3, h4, h5, h6, li, blockquote, sup, code, pre, hr';
             const tagged = Array.from(body.querySelectorAll(tags)).some(function(el) {
                 return !(el.tagName === 'B' && /^docs-internal-guid/.test(el.id));   // Google Docs' wrapper
             });
             if (tagged) return true;
-            return Array.from(body.querySelectorAll('[style]')).some(function(el) {
+            return styled.some(function(el) {
                 const fw = el.style.fontWeight;
                 return fw === 'bold' || parseInt(fw, 10) >= 600 || el.style.fontStyle === 'italic';
             });
@@ -3099,10 +3144,13 @@
             const sel = state.selection.main;
             const changes = [{ from: sel.from, to: sel.to, insert: parts.body }];
             if (parts.notes.length) {
-                const lastLine = state.doc.line(state.doc.lines).text;
-                const tail = doc.slice(-2);
+                // The gap depends on how the document ends once the body is in (the body
+                // itself may be what ends it).
+                const after = doc.slice(0, sel.from) + parts.body + doc.slice(sel.to);
+                const lastLine = after.slice(after.lastIndexOf('\n') + 1);
+                const tail = after.slice(-2);
                 const gap = FOOTNOTE_DEF_RE.test(lastLine) ? '\n' :
-                    tail === '\n\n' ? '' : doc.length && tail.slice(-1) === '\n' ? '\n' : '\n\n';
+                    tail === '\n\n' ? '' : after.length && tail.slice(-1) === '\n' ? '\n' : '\n\n';
                 changes.push({ from: doc.length, insert: gap + parts.notes.join('\n') });
             }
             view.dispatch({
