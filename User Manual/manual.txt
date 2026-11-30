@@ -19,6 +19,7 @@ ESSENTIAL COMMANDS
     ⌘\          Toggle History panel
     ⌘E          Export menu
     ⌘⇧C         Copy as rich text for Substack, endnotes included
+    ⌘⇧V         Paste as plain text
     ⌘F          Find (and replace) in the whole document; ⌘F again closes it
     ⌘G / ⌘⇧G    Next / previous match (Esc closes Find)
     ⌃⌘F         Fullscreen
@@ -147,6 +148,8 @@ Save your writing to your computer in different formats:
 Files download with today's date automatically.
 
 Copy for Substack puts the whole document (or just the selection) on the clipboard as formatted text: headings, bold, italics, links, quotes, lists and endnotes. Paste it into a Substack draft with ⌘V. Endnotes arrive as superscript numbers with a numbered Notes list at the end. Tables come through as plain text, since Substack has no tables.
+
+Pasting works the other way: formatted text copied from a web page, Google Docs or Substack becomes Markdown as you paste it, endnotes included (they're renumbered to fit your notes). To paste without any conversion, use ⌘⇧V.
 
 Note: As of right now, PrettyWriter utilizes local browser storage, not cloud storage. If you clear your browser cache you'll lose your work. Exporting is an important backup measure.
 ═══════════════════════════════════════════════════════════════════════════════

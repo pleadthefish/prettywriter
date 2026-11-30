@@ -2196,6 +2196,7 @@
                     // Find (⌘F, toggles) searches the whole document; the browser's own find only
                     // sees the lines CodeMirror has drawn. ⌘G / ⌘⇧G next / previous.
                     search({ top: true }),
+                    EditorView.domEventHandlers({ paste: handleEditorPaste }),
                     keymap.of([
                         { key: 'Mod-f', run: toggleFind, scope: 'editor search-panel', preventDefault: true },
                         { key: 'Mod-g', run: findNext, shift: findPrevious, scope: 'editor search-panel', preventDefault: true },
@@ -3034,6 +3035,119 @@
             return lines.length ? selection.replace(/\s+$/, '') + '\n\n' + lines.join('\n') : selection;
         }
 
+        // Rich pastes become Markdown (Drew, 2026-11-30). Only HTML that carries
+        // formatting is converted, so text from code editors and terminals keeps its
+        // spacing. ⌘⇧V pastes plain text instead.
+        let plainPasteUntil = 0;   // set by ⌘⇧V: the next paste stays plain
+
+        function htmlHasFormatting(html) {
+            const body = new DOMParser().parseFromString(html, 'text/html').body;
+            const tags = 'strong, b, em, i, s, del, strike, a[href], img, h1, h2, h3, h4, h5, h6, li, blockquote, sup, code, pre, hr';
+            const tagged = Array.from(body.querySelectorAll(tags)).some(function(el) {
+                return !(el.tagName === 'B' && /^docs-internal-guid/.test(el.id));   // Google Docs' wrapper
+            });
+            if (tagged) return true;
+            return Array.from(body.querySelectorAll('[style]')).some(function(el) {
+                const fw = el.style.fontWeight;
+                return fw === 'bold' || parseInt(fw, 10) >= 600 || el.style.fontStyle === 'italic';
+            });
+        }
+
+        // Renames every footnote label in md to the next whole number not in takenLabels.
+        function relabelFootnotes(md, takenLabels) {
+            const fn = scanFootnotes(md);
+            const names = new Map();
+            let next = 1;
+            const labels = Array.from(fn.numbers.keys()).concat(fn.defList.map(function(d) { return d.label; }));
+            labels.forEach(function(label) {
+                if (names.has(label)) return;
+                while (takenLabels.has(String(next))) next++;
+                names.set(label, String(next++));
+            });
+            const edits = fn.refs.map(function(r) { return { from: r.from, to: r.to, label: r.label }; });
+            fn.defList.forEach(function(d) {
+                const from = d.lineFrom + md.slice(d.lineFrom).match(/^ */)[0].length;
+                edits.push({ from: from, to: from + d.label.length + 3, label: d.label });
+            });
+            edits.sort(function(a, b) { return b.from - a.from; });
+            edits.forEach(function(e) {
+                md = md.slice(0, e.from) + '[^' + names.get(e.label) + ']' + md.slice(e.to);
+            });
+            return md;
+        }
+
+        // Note lines out of md: { body, notes }.
+        function splitNotes(md) {
+            const fn = scanFootnotes(md);
+            const noteStarts = new Set(fn.defList.map(function(d) { return d.lineFrom; }));
+            const body = [], notes = [];
+            let pos = 0;
+            md.split('\n').forEach(function(line) {
+                (noteStarts.has(pos) ? notes : body).push(line);
+                pos += line.length + 1;
+            });
+            return { body: body.join('\n').replace(/\s+$/, ''), notes: notes };
+        }
+
+        // Body at the selection; pasted notes, relabelled, at the end of the document where
+        // syncFootnotesFilter sorts them into the notes section. One undo step.
+        function insertConvertedMarkdown(view, md) {
+            const state = view.state, doc = state.doc.toString();
+            const own = scanFootnotes(doc);
+            const taken = new Set(Array.from(own.numbers.keys()).concat(own.defList.map(function(d) { return d.label; })));
+            const parts = splitNotes(relabelFootnotes(md, taken));
+            const sel = state.selection.main;
+            const changes = [{ from: sel.from, to: sel.to, insert: parts.body }];
+            if (parts.notes.length) {
+                const lastLine = state.doc.line(state.doc.lines).text;
+                const tail = doc.slice(-2);
+                const gap = FOOTNOTE_DEF_RE.test(lastLine) ? '\n' :
+                    tail === '\n\n' ? '' : doc.length && tail.slice(-1) === '\n' ? '\n' : '\n\n';
+                changes.push({ from: doc.length, insert: gap + parts.notes.join('\n') });
+            }
+            view.dispatch({
+                changes: changes,
+                selection: { anchor: sel.from + parts.body.length },
+                userEvent: 'input.paste',
+                scrollIntoView: true
+            });
+        }
+
+        function handleEditorPaste(event, view) {
+            if (plainPasteUntil) {
+                const armed = Date.now() < plainPasteUntil;
+                plainPasteUntil = 0;
+                if (armed) return false;   // ⌘⇧V: CodeMirror pastes the plain text
+            }
+            const data = event.clipboardData;
+            const html = data && data.getData('text/html');
+            if (!html || !htmlHasFormatting(html)) return false;
+            const md = htmlToMarkdown(html);
+            if (!md.trim()) return false;
+            event.preventDefault();
+            insertConvertedMarkdown(view, md);
+            return true;
+        }
+
+        // ⌘⇧V. Chrome sends a paste event for it; Safari may not, so if none arrives
+        // the clipboard is read directly (Safari asks with a small "Paste" bubble).
+        function armPlainPaste(view) {
+            plainPasteUntil = Date.now() + 500;
+            setTimeout(function() {
+                if (!plainPasteUntil) return;   // the paste event came
+                plainPasteUntil = 0;
+                if (!navigator.clipboard || !navigator.clipboard.readText) {
+                    flashStatus('Plain paste needs clipboard permission');
+                    return;
+                }
+                navigator.clipboard.readText().then(function(text) {
+                    if (text) view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
+                }, function() {
+                    flashStatus('Plain paste needs clipboard permission');
+                });
+            }, 150);
+        }
+
         // A short message where the word count sits, then the word count again.
         let flashTimer = null;
         function flashStatus(message) {
@@ -3342,6 +3456,12 @@ async function init() {
                 if (mod && e.shiftKey && !e.altKey && e.code === 'KeyC') {
                     e.preventDefault();
                     copyRichText();
+                }
+
+                // ⌘⇧V pastes plain text (rich pastes become Markdown otherwise)
+                if (mod && e.shiftKey && !e.altKey && e.code === 'KeyV') {
+                    const view = getEditorView();
+                    if (view && view.contentDOM.contains(e.target)) armPlainPaste(view);
                 }
 
                 // Endnotes: ⌘⇧6 (⌘^) inserts the next note, ⌘J jumps reference <-> note

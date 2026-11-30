@@ -36,6 +36,7 @@ Always use the same browser/device to access your projects.
 - `⌘\` - Toggle History panel
 - `⌘E` - Export menu
 - `⌘⇧C` - Copy as rich text for Substack, endnotes included (also in the Export menu)
+- `⌘⇧V` - Paste as plain text (other pastes of formatted text become Markdown)
 - `⌘F` - Find (and replace) in the whole document, ⌘F again to close; `⌘G` / `⌘⇧G` next / previous
 - `⌃⌘F` - Fullscreen
 

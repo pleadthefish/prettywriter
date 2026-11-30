@@ -259,4 +259,74 @@ test('long document converts in under 300 ms', function() {
     if (ms >= 300) throw new Error('took ' + Math.round(ms) + ' ms');
 });
 
+// === PASTE (Task 5) ===
+
+// Pastes into the editor as the browser would: {html, plain} become clipboard types.
+function paste(types) {
+    const dt = new w.DataTransfer();
+    if (types.html !== undefined) dt.setData('text/html', types.html);
+    if (types.plain !== undefined) dt.setData('text/plain', types.plain);
+    w.editorDom().dispatchEvent(new w.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+}
+
+function key(target, opts) {
+    target.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, opts)));
+}
+
+test('rich paste converts', function() {
+    w.setEditorText('');
+    paste({ html: '<p><strong>Hi</strong></p>', plain: 'Hi' });
+    eq(w.getEditorText(), '**Hi**');
+});
+
+test('plain-only paste untouched', function() {
+    w.setEditorText('');
+    paste({ plain: '*x*' });
+    eq(w.getEditorText(), '*x*');
+});
+
+test('unformatted html uses plain text', function() {
+    w.setEditorText('');
+    paste({ html: '<div><span>a  b</span></div>', plain: 'a  b' });
+    eq(w.getEditorText(), 'a  b');
+});
+
+test('pasted notes relabelled', function() {
+    w.setEditorText('Mine[^1]. \n\n[^1]: My note.');
+    select(10, 10);
+    paste({ html: '<p>Theirs<sup><a href="#fn-1">1</a></sup>.</p><ol><li id="fn-1">Their note.</li></ol>', plain: 'Theirs1.' });
+    eq(w.getEditorText(), 'Mine[^1]. Theirs[^2].\n\n[^1]: My note.\n[^2]: Their note.');
+});
+
+test('paste is one undo step', function() {
+    w.setEditorText('Mine[^1]. \n\n[^1]: My note.');
+    select(10, 10);
+    paste({ html: '<p>Theirs<sup><a href="#fn-1">1</a></sup>.</p><ol><li id="fn-1">Their note.</li></ol>', plain: 'Theirs1.' });
+    key(w.editorDom(), { key: 'z', code: 'KeyZ', metaKey: true });
+    eq(w.getEditorText(), 'Mine[^1]. \n\n[^1]: My note.');
+});
+
+test('paste replaces selection', function() {
+    w.setEditorText('abc');
+    select(1, 2);
+    paste({ html: '<p><em>X</em></p>', plain: 'X' });
+    eq(w.getEditorText(), 'a*X*c');
+});
+
+test('⌘⇧V with a paste event', async function() {
+    w.setEditorText('');
+    key(w.editorDom(), { key: 'V', code: 'KeyV', metaKey: true, shiftKey: true });
+    paste({ html: '<p><strong>Hi</strong></p>', plain: 'Hi' });
+    eq(w.getEditorText(), 'Hi');
+    await sleep(300);
+});
+
+test('⌘⇧V without a paste event', async function() {
+    w.setEditorText('');
+    Object.defineProperty(w.navigator.clipboard, 'readText', { configurable: true, value: async function() { return 'plain'; } });
+    key(w.editorDom(), { key: 'V', code: 'KeyV', metaKey: true, shiftKey: true });
+    await sleep(300);
+    eq(w.getEditorText(), 'plain');
+});
+
 window.addEventListener('load', run);
