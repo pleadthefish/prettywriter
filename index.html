@@ -2809,6 +2809,212 @@
             return { html: blocks.join('\n'), warnings: warnings };
         }
 
+        // html -> Markdown, for rich pastes (and Substack pulls later). Parsed with
+        // DOMParser, never put into the live page, so nothing in it runs or loads.
+        // Endnotes come back as [^1], [^2]… in reference order, note lines at the end.
+        const H2M_BLOCK = /^(P|DIV|SECTION|ARTICLE|HEADER|FOOTER|MAIN|ASIDE|NAV|FIGURE|FIGCAPTION|H[1-6]|BLOCKQUOTE|UL|OL|LI|PRE|HR|TABLE|DL|DT|DD|ADDRESS)$/;
+        const H2M_DROP = /^(SCRIPT|STYLE|HEAD|META|TITLE|LINK|NOSCRIPT|TEMPLATE|BUTTON|INPUT|SELECT|TEXTAREA|SVG|IFRAME|OBJECT)$/;
+
+        function htmlToMarkdown(html) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const body = doc.body;
+            const notes = new Map();      // note number as shown ("1") -> element holding its text
+            const refNumbers = new Map(); // same key -> our number, in order of first reference
+
+            function isRefAnchor(a) {
+                const href = a.getAttribute('href') || '';
+                return a.classList.contains('footnote-anchor') ||
+                    (/^#fn/i.test(href) && !/^#fnref/i.test(href) && !!a.closest('sup'));
+            }
+            function isBackLink(a) {
+                const href = a.getAttribute('href') || '';
+                return /^#(fnref|footnote-anchor)/i.test(href) || a.classList.contains('footnote-number');
+            }
+
+            // Take the notes out first: lists of li[id^=fn] (plus a "Notes" heading right
+            // before them) and Substack's div.footnote.
+            body.querySelectorAll('ol').forEach(function(ol) {
+                const items = Array.from(ol.children).filter(function(c) { return c.tagName === 'LI'; });
+                if (!items.length || !items.every(function(li) { return /^fn/i.test(li.id); })) return;
+                const start = parseInt(ol.getAttribute('start'), 10) || 1;
+                items.forEach(function(li, i) { notes.set(String(start + i), li); });
+                const prev = ol.previousElementSibling;
+                if (prev && /^H[1-6]$/.test(prev.tagName) && prev.textContent.trim() === 'Notes') prev.remove();
+                ol.remove();
+            });
+            body.querySelectorAll('div.footnote').forEach(function(div, i) {
+                const num = div.querySelector('.footnote-number');
+                notes.set(num ? num.textContent.trim() : String(i + 1), div.querySelector('.footnote-content') || div);
+                div.remove();
+            });
+
+            function escapeText(text) {
+                return text.replace(/\\/g, '\\\\').replace(/\*/g, '\\*').replace(/`/g, '\\`').replace(/\[\^/g, '\\[^');
+            }
+
+            function hasBlockChild(el) {
+                return Array.from(el.querySelectorAll('*')).some(function(d) { return H2M_BLOCK.test(d.tagName); });
+            }
+
+            // Formatting an element carries, from its tag and its inline style
+            // (Google Docs and Word mark bold/italic with styles on spans).
+            function marksFor(el) {
+                const tag = el.tagName;
+                let bold = tag === 'STRONG' || tag === 'B';
+                let italic = tag === 'EM' || tag === 'I';
+                let strike = tag === 'S' || tag === 'DEL' || tag === 'STRIKE';
+                const st = el.style;
+                if (st && st.fontWeight) {
+                    const fw = st.fontWeight;
+                    bold = fw === 'bold' || fw === 'bolder' || parseInt(fw, 10) >= 600;
+                }
+                if (st && st.fontStyle) italic = st.fontStyle === 'italic' || st.fontStyle === 'oblique';
+                if (st && /line-through/.test(st.textDecoration || st.textDecorationLine || '')) strike = true;
+                const marks = (bold ? ['**'] : []).concat(italic ? ['*'] : [], strike ? ['~~'] : []);
+                return { open: marks.join(''), close: marks.reverse().join('') };
+            }
+
+            function inline(node) {
+                let out = '';
+                node.childNodes.forEach(function(c) { out += inlineNode(c); });
+                return out;
+            }
+
+            function inlineNode(node) {
+                if (node.nodeType === 3) return escapeText(node.nodeValue.replace(/\s+/g, ' '));
+                if (node.nodeType !== 1) return '';
+                const el = node, tag = el.tagName;
+                if (H2M_DROP.test(tag)) return '';
+                if (tag === 'BR') return '\n';
+                if (tag === 'IMG') {
+                    const src = el.getAttribute('src');
+                    return src ? '![' + (el.getAttribute('alt') || '') + '](' + src + ')' : '';
+                }
+                if (tag === 'CODE') {
+                    const text = el.textContent;
+                    const longest = (text.match(/`+/g) || []).reduce(function(m, r) { return Math.max(m, r.length); }, 0);
+                    const ticks = '`'.repeat(longest + 1);
+                    const pad = /^`|`$/.test(text) ? ' ' : '';
+                    return ticks + pad + text + pad + ticks;
+                }
+                if (tag === 'A') {
+                    if (isRefAnchor(el)) {
+                        const key = el.textContent.trim().replace(/^\[|\]$/g, '');
+                        if (!refNumbers.has(key)) refNumbers.set(key, refNumbers.size + 1);
+                        return '[^' + refNumbers.get(key) + ']';
+                    }
+                    if (isBackLink(el)) return '';
+                    const href = el.getAttribute('href');
+                    const text = inline(el);
+                    if (!href || href.charAt(0) === '#') return text;
+                    const core = text.trim();
+                    if (core === href || 'mailto:' + core === href) return core;
+                    const lead = text.match(/^\s*/)[0], trail = text.match(/\s*$/)[0];
+                    const dest = /[\s()]/.test(href) ? '<' + href + '>' : href;
+                    return lead + '[' + core + '](' + dest + ')' + trail;
+                }
+                const inner = inline(el);
+                const mark = marksFor(el);
+                if (!mark.open || !inner.trim()) return inner;
+                // Edge whitespace goes outside the markers: "**word** next", never "**word **next".
+                const lead = inner.match(/^\s*/)[0], trail = inner.match(/\s*$/)[0];
+                return lead + mark.open + inner.trim() + mark.close + trail;
+            }
+
+            // An inline run becomes a paragraph: lines trimmed, block markers at line
+            // starts escaped so they stay text.
+            function paragraph(text) {
+                return text.split('\n').map(function(line) {
+                    return line.replace(/ {2,}/g, ' ').trim().replace(/^(#{1,6}(?=\s|$)|>|[-+](?=\s)|\d+(?=\.\s))/, function(m) {
+                        return /^\d/.test(m) ? m + '\\' : '\\' + m;
+                    });
+                }).join('\n').replace(/^\n+|\n+$/g, '');
+            }
+
+            function blocks(container) {
+                const out = [];
+                let run = '';
+                function flush() {
+                    const p = paragraph(run);
+                    if (p) out.push(p);
+                    run = '';
+                }
+                container.childNodes.forEach(function(c) {
+                    if (c.nodeType === 1 && H2M_DROP.test(c.tagName)) return;
+                    const isBlock = c.nodeType === 1 && (H2M_BLOCK.test(c.tagName) || hasBlockChild(c));
+                    if (!isBlock) { run += inlineNode(c); return; }
+                    flush();
+                    blockNode(c).forEach(function(b) { if (b) out.push(b); });
+                });
+                flush();
+                return out;
+            }
+
+            function list(el) {
+                const ordered = el.tagName === 'OL';
+                let n = parseInt(el.getAttribute('start'), 10) || 1;
+                const lines = [];
+                Array.from(el.children).forEach(function(li) {
+                    if (li.tagName !== 'LI') return;
+                    const marker = ordered ? (n++) + '. ' : '- ';
+                    const indent = ' '.repeat(marker.length);
+                    const content = blocks(li).join('\n').split('\n').map(function(line, i) {
+                        return i === 0 ? marker + line : (line ? indent + line : line);
+                    }).join('\n');
+                    lines.push(content || marker.trim());
+                });
+                return lines.join('\n');
+            }
+
+            function blockNode(el) {
+                const tag = el.tagName;
+                const h = /^H([1-6])$/.exec(tag);
+                if (h) {
+                    const text = paragraph(inline(el)).replace(/\n/g, ' ');
+                    return text ? ['#'.repeat(+h[1]) + ' ' + text.replace(/^\\(?=#)/, '')] : [];
+                }
+                if (tag === 'P') return [paragraph(inline(el))];
+                if (tag === 'HR') return ['---'];
+                if (tag === 'UL' || tag === 'OL') return [list(el)];
+                if (tag === 'PRE') {
+                    const kids = Array.from(el.childNodes).filter(function(c) { return c.nodeType === 1 || c.nodeValue.trim(); });
+                    const text = el.textContent.replace(/\n$/, '');
+                    if (kids.length === 1 && kids[0].tagName === 'CODE') return ['```\n' + text + '\n```'];
+                    return [text];
+                }
+                if (tag === 'BLOCKQUOTE') {
+                    return [blocks(el).join('\n\n').split('\n').map(function(line) {
+                        return line ? '> ' + line : '>';
+                    }).join('\n')];
+                }
+                if (tag === 'TABLE') {
+                    const rows = Array.from(el.querySelectorAll('tr')).map(function(tr) {
+                        return '| ' + Array.from(tr.children).map(function(td) {
+                            return paragraph(inline(td)).replace(/\n/g, ' ').replace(/\|/g, '\\|');
+                        }).join(' | ') + ' |';
+                    });
+                    if (rows.length) rows.splice(1, 0, '|' + rows[0].split(' | ').map(function() { return '---'; }).join('|') + '|');
+                    return [rows.join('\n')];
+                }
+                return blocks(el);   // containers: div, section, Google Docs' <b> wrapper…
+            }
+
+            let md = blocks(body).join('\n\n');
+
+            // Notes in reference order; notes nothing refers to follow, so none is lost.
+            const lines = [];
+            refNumbers.forEach(function(n, key) {
+                const el = notes.get(key);
+                lines.push('[^' + n + ']: ' + (el ? blocks(el).join(' ').replace(/\n/g, ' ') : ''));
+            });
+            let next = refNumbers.size;
+            notes.forEach(function(el, key) {
+                if (!refNumbers.has(key)) lines.push('[^' + (++next) + ']: ' + blocks(el).join(' ').replace(/\n/g, ' '));
+            });
+            if (lines.length) md += (md ? '\n\n' : '') + lines.join('\n');
+            return md;
+        }
+
 let ideas = [];
 let editingId = null;
 let exportMenuOpen = false;

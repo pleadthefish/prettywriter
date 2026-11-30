@@ -120,4 +120,35 @@ FIXTURES.forEach(function(f) {
     });
 });
 
+// === HTML -> MARKDOWN (Task 3) ===
+
+FIXTURES.forEach(function(f) {
+    if (f.roundTrip === false) return;
+    test('round trip: ' + f.name, function() {
+        eq(w.htmlToMarkdown(w.markdownToHtml(f.md).html), f.canonical !== undefined ? f.canonical : f.md);
+    });
+});
+
+// Rich content as browsers put it on the clipboard. The Substack shape is a best guess,
+// checked against a real Substack copy in Task 6.
+const PASTE_FIXTURES = [
+    { name: 'google docs', md: '**Bold** and *italic*',
+      html: '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><p dir="ltr"><span style="font-weight:700;">Bold</span><span> and </span><span style="font-style:italic;">italic</span></p></b>' },
+    { name: 'web page junk', md: 'Hello [there](https://a.com)',
+      html: '<style>p{}</style><script>alert(1)</script><div><p>Hello <a href="https://a.com">there</a></p></div>' },
+    { name: 'substack footnotes', md: 'Claim[^1].\n\n[^1]: Source.',
+      html: '<p>Claim<a class="footnote-anchor" id="footnote-anchor-1" href="#footnote-1">1</a>.</p><div class="footnote"><a class="footnote-number" href="#footnote-anchor-1">1</a><div class="footnote-content"><p>Source.</p></div></div>' },
+    { name: 'whitespace', md: 'a b', html: '<p>a\n   b</p>' },
+    { name: 'markdown-looking text', md: '\\# not heading\n\n\\*stars\\*', html: '<p># not heading</p><p>*stars*</p>' },
+    { name: 'br', md: 'a\nb', html: '<p>a<br>b</p>' },
+    { name: 'nested inline', md: '***x***', html: '<p><strong><em>x</em></strong></p>' },
+    { name: 'edge whitespace', md: '**word** next', html: '<p><strong>word </strong>next</p>' }
+];
+
+PASTE_FIXTURES.forEach(function(f) {
+    test('paste: ' + f.name, function() {
+        eq(w.htmlToMarkdown(f.html), f.md);
+    });
+});
+
 window.addEventListener('load', run);
