@@ -89,7 +89,25 @@ const FIXTURES = [
       html: '<p>a &lt; b &amp; &lt;script&gt;x&lt;/script&gt;</p>' },
     { name: 'unsafe link', md: '[x](javascript:alert(1))', html: '<p>x</p>', canonical: 'x' },
     { name: 'backslash escape', md: '\\*not em\\*', html: '<p>*not em*</p>' },
-    { name: 'empty', md: '', html: '' }
+    { name: 'empty', md: '', html: '' },
+
+    // Endnotes (Task 2)
+    { name: 'notes', md: 'A[^1] b[^x].\n\n[^1]: One *book*.\n[^x]: Two.',
+      html: '<p>A<sup><a href="#fn-1" id="fnref-1">1</a></sup> b<sup><a href="#fn-2" id="fnref-2">2</a></sup>.</p>\n<h3>Notes</h3>\n<ol><li id="fn-1">One <em>book</em>.</li><li id="fn-2">Two.</li></ol>',
+      canonical: 'A[^1] b[^2].\n\n[^1]: One *book*.\n[^2]: Two.' },
+    { name: 'out-of-order labels', md: 'B[^b] A[^a].\n\n[^a]: Note A.\n[^b]: Note B.',
+      html: '<p>B<sup><a href="#fn-1" id="fnref-1">1</a></sup> A<sup><a href="#fn-2" id="fnref-2">2</a></sup>.</p>\n<h3>Notes</h3>\n<ol><li id="fn-1">Note B.</li><li id="fn-2">Note A.</li></ol>',
+      canonical: 'B[^1] A[^2].\n\n[^1]: Note B.\n[^2]: Note A.' },
+    { name: 'repeated reference', md: 'x[^1] y[^1]\n\n[^1]: N',
+      html: '<p>x<sup><a href="#fn-1" id="fnref-1">1</a></sup> y<sup><a href="#fn-1">1</a></sup></p>\n<h3>Notes</h3>\n<ol><li id="fn-1">N</li></ol>' },
+    { name: 'refs in code', md: '`[^1]` and\n```\n[^2]\n```',
+      html: '<p><code>[^1]</code> and</p>\n<pre><code>[^2]</code></pre>',
+      canonical: '`[^1]` and\n\n```\n[^2]\n```' },
+    { name: 'unreferenced note', md: 'Body.\n\n[^old]: Kept note.', html: '<p>Body.</p>',
+      warnings: ['unreferenced notes'], canonical: 'Body.' },
+    { name: 'missing note', md: 'Ref[^9].',
+      html: '<p>Ref<sup><a href="#fn-1" id="fnref-1">1</a></sup>.</p>\n<h3>Notes</h3>\n<ol><li id="fn-1"></li></ol>',
+      canonical: 'Ref[^1].\n\n[^1]: ' }
 ];
 
 // === MARKDOWN -> HTML ===
