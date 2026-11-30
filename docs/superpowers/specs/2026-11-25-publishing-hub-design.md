@@ -136,6 +136,8 @@ This is items 1 and 2 of the brief's "Next up", and the foundation for Substack 
     HTML from it means *what the editor shows is what converts*, with no new dependency.
     Fall back to a pinned library from esm.sh only if that proves impractical.
   - It has to match the editor:
+    - Paragraphs (Drew, 2026-11-30): blank lines separate paragraphs, and a single line
+      break inside one becomes `<br>`. Leading Tabs and spaces are dropped.
     - Tab-indented lines are prose, not code.
     - Only fences make code.
     - Tables stay plain text. Substack has no tables, so output them as preformatted
