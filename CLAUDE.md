@@ -20,7 +20,7 @@ python3 -m http.server 8000   # then open http://localhost:8000
 The User Manual is loaded with `fetch('./User Manual/manual.txt')`, which
 browsers block under `file://` (you'll see the fallback "could not be loaded" text).
 
-There are no tests, linters, or package dependencies.
+There are no linters or package dependencies. Browser tests for the converter, copy and paste live in `tests/convert.html` (see the map below).
 
 ## Repo layout
 
@@ -90,7 +90,18 @@ Key areas in the script, by feature:
 - **Saving:** `manualSave()` (⌘S), `saveCurrentProject()` (autosave on input)
 - **Backgrounds:** `changeBackground()`
 - **Print shop:** `openPrintShop()`, `selectPhoto()`, `selectSize()`, lightbox functions
-- **Export:** `exportAs()`, `exportTXT()`, `exportMarkdown()`, `exportHTML()`, `downloadBlob()`
+- **Export:** `exportAs()`, `exportTXT()`, `exportMarkdown()`, `exportHTML()` → `buildExportHtml()`,
+  `downloadBlob()`. Export menu option 4 is Copy for Substack.
+- **Convert:** `// === CONVERT (Markdown <-> HTML) ===` — `markdownToHtml(md)` → `{ html, warnings }`
+  walks the editor's own Lezer parser (`getMarkdownParser()`) plus `scanFootnotes()`; blank lines
+  make paragraphs, a single line break is `<br>`, all text escaped. `htmlToMarkdown(html)` walks a
+  `DOMParser` document (Google Docs styles, Substack and `#fn` footnotes). Needs CodeMirror loaded.
+- **Copy & paste:** `// === COPY & PASTE ===` — `copyRichText()` (⌃⌘C) writes text/html + the
+  Markdown; `flashStatus()` shows a message in the word-count spot.
+- **Tests:** `tests/convert.html` runs the app in an iframe and tests the converter, copy and paste.
+  Serve the folder, then run it headless:
+  `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=30000 --dump-dom http://localhost:8000/tests/convert.html`
+  (look for `DONE n passed, 0 failed`).
 - **Ideas panel:** `addIdea()`, `renderIdeas()`, hashtag functions, `renderGlobalIdeas()`.
   `// === ENDNOTES PANEL ===`: the lower list toggles Recent Ideas / Endnotes
   (`setIdeasListMode()`, `renderEndnotesPanel()`, localStorage key `ideasListMode`)
@@ -145,7 +156,6 @@ page load** (so edits users make to it are not kept).
 - `handleProjectClick` is defined twice; the later definition (with `event`) wins.
 - Title editing: removing the input may fire `blur`, so Escape/Enter can trigger
   `saveAndRestore()` unexpectedly — verify behavior when touching it.
-- `exportHTML()` does not HTML-escape user text.
 - `showPrompt()` uses plain `Math.random()`; the "no repeats until full cycle"
   behavior described in commit 2dc1089 is not present in the current code.
 - ⌘⇧P also toggles Projects and still has debug `console.log`s.
@@ -157,6 +167,12 @@ page load** (so edits users make to it are not kept).
 - Images in documents load from their URLs while writing (remote requests).
 
 ## Current work in progress
+
+**Publishing hub** (`docs/superpowers/specs/2026-11-25-publishing-hub-design.md`).
+Phase A (Markdown ↔ HTML, ⌃⌘C Copy for Substack, rich paste, ⌘⇧V plain paste) is done
+and checked in Safari. Substack's editor makes no native footnotes from pasted HTML,
+so ⌃⌘C writes endnotes as static ¹ ² numbers and a Notes list; native footnotes wait
+for the Phase 2a draft sync. Next phases need the v2 Tauri app (Phase 0).
 
 **Print shop (Printful integration).** UI is complete: hover the photo credit →
 "Order Print" → gallery → size selection (8×10 $25, 11×14 $40, 16×20 $65) →

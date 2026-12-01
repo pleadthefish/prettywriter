@@ -1549,7 +1549,7 @@
 
     <!-- KEYBOARD SHORTCUTS REMINDER -->
     <div class="shortcuts-hint">
-        ⌘K Ideas · ⌃⌃ Projects · ⌘\ History · ⌘P Prompt · ⌘B Background · ⌘E Export · ⌘/ Sound · ⌘S Save · ⌘F Find · ⌃⌘F Fullscreen
+        ⌘K Ideas · ⌃⌃ Projects · ⌘\ History · ⌘P Prompt · ⌘B Background · ⌘E Export · ⌃⌘C Copy for Substack · ⌘/ Sound · ⌘S Save · ⌘F Find · ⌃⌘F Fullscreen
     </div>
 
     <!-- PHOTO CREDIT -->
@@ -1622,6 +1622,10 @@
         <div class="export-option" onclick="exportAs('html')">
             <span class="export-option-label">HTML Document</span>
             <span class="export-option-key">3</span>
+        </div>
+        <div class="export-option" onclick="exportAs('substack')">
+            <span class="export-option-label">Copy for Substack</span>
+            <span class="export-option-key">4</span>
         </div>
         <div class="export-hint">Press number or click · Esc to cancel</div>
     </div>
@@ -2192,6 +2196,7 @@
                     // Find (⌘F, toggles) searches the whole document; the browser's own find only
                     // sees the lines CodeMirror has drawn. ⌘G / ⌘⇧G next / previous.
                     search({ top: true }),
+                    EditorView.domEventHandlers({ paste: handleEditorPaste }),
                     keymap.of([
                         { key: 'Mod-f', run: toggleFind, scope: 'editor search-panel', preventDefault: true },
                         { key: 'Mod-g', run: findNext, shift: findPrevious, scope: 'editor search-panel', preventDefault: true },
@@ -2283,6 +2288,11 @@
         // Element that receives keydown while writing (typing sounds).
         function editorDom() {
             return cmView ? cmView.contentDOM : editor;
+        }
+
+        // The CodeMirror view, or null in the textarea fallback.
+        function getEditorView() {
+            return cmView;
         }
 
         // === ENDNOTES ===
@@ -2513,6 +2523,742 @@
             if (def) jumpToFootnoteRef(def.label);
         }
 
+        // === CONVERT (Markdown <-> HTML) ===
+        // markdownToHtml walks the same Lezer tree the editor uses (GFM, indented code off),
+        // so what the editor shows is what converts. Paragraph rule (Drew, 2026-11-30): blank
+        // lines separate paragraphs, a single line break becomes <br>, leading Tabs/spaces
+        // are dropped. All user text is escaped. Used by ⌃⌘C, paste and ⌘E HTML export.
+
+        let markdownParser = null;
+
+        // The editor's Markdown parser, or null until CodeMirror has loaded.
+        function getMarkdownParser() {
+            if (!CM) return null;
+            if (!markdownParser) {
+                markdownParser = CM.markdown.markdownLanguage.parser.configure([{ remove: ['IndentedCode'] }]);
+            }
+            return markdownParser;
+        }
+
+        function escapeHtml(text) {
+            return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // Links and images only for web, mail, in-page or relative URLs.
+        function safeUrl(url) {
+            let u = url.trim().replace(/^<|>$/g, '');
+            if (/^www\./i.test(u)) u = 'http://' + u;
+            else if (/^[^\s:/@]+@[^\s@]+\.[^\s@]+$/.test(u)) u = 'mailto:' + u;
+            if (/^(https?:|mailto:)/i.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u)) return u;
+            return null;
+        }
+
+        const INLINE_SKIP = new Set(['EmphasisMark', 'CodeMark', 'StrikethroughMark', 'LinkMark', 'HeaderMark',
+            'QuoteMark', 'ListMark', 'CodeInfo', 'LinkTitle', 'LinkLabel']);
+
+        const SUPERSCRIPT_DIGITS = '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079';
+
+        // 12 -> '¹²'
+        function superscriptNumber(n) {
+            return String(n).split('').map(function(d) { return SUPERSCRIPT_DIGITS[+d]; }).join('');
+        }
+
+        // md -> { html, warnings }. Blocks joined with '\n'; no wrapper.
+        // Endnotes are <sup> links and a "Notes" list, which work in a standalone page.
+        // opts.footnotes === 'static' (Copy for Substack) writes references as Unicode
+        // superscript numbers with no links, over the same "Notes" list. Substack's editor
+        // makes no native footnotes from pasted HTML, not even from its own copy.
+        function markdownToHtml(md, opts) {
+            const staticNotes = !!(opts && opts.footnotes === 'static');
+            const parser = getMarkdownParser();
+            const warnings = [];
+            if (!parser) throw new Error('markdownToHtml needs CodeMirror');
+
+            // Endnotes come from the editor's own scan. Note lines are blanked (same
+            // length, so positions hold) and rendered as the notes list at the end.
+            const fn = scanFootnotes(md);
+            let masked = md;
+            fn.defList.forEach(function(d) {
+                masked = masked.slice(0, d.lineFrom) + ' '.repeat(d.lineTo - d.lineFrom) + masked.slice(d.lineTo);
+            });
+            let src = masked;   // text being rendered (a note's text while rendering notes)
+            let off = 0;        // position of src within md, for matching fn.refs
+            const seenRefs = new Set();
+            const tree = parser.parse(src);
+
+            function warn(w) { if (warnings.indexOf(w) < 0) warnings.push(w); }
+
+            // Inline text state: dropping leading whitespace after each line break,
+            // across skipped marks (blockquote and list continuation lines).
+            function emitText(ctx, raw) {
+                if (!raw) return;
+                const parts = raw.split('\n');
+                parts.forEach(function(part, i) {
+                    if (i > 0) {
+                        ctx.out = ctx.out.replace(/[ \t]+$/, '') + '<br>';
+                        ctx.lineStart = true;
+                    }
+                    if (ctx.lineStart) part = part.replace(/^[ \t]+/, '');
+                    if (part) {
+                        ctx.out += escapeHtml(part);
+                        ctx.lineStart = false;
+                    }
+                });
+            }
+
+            // Like emitText, but references become superscript numbers.
+            function emitSource(ctx, from, to) {
+                let pos = from;
+                fn.refs.forEach(function(r) {
+                    const rf = r.from - off, rt = r.to - off;
+                    if (rf < pos || rt > to) return;
+                    emitText(ctx, src.slice(pos, rf));
+                    const n = fn.numbers.get(r.label);
+                    const first = !seenRefs.has(r.label);
+                    seenRefs.add(r.label);
+                    if (staticNotes) {
+                        ctx.out += superscriptNumber(n);
+                    } else {
+                        ctx.out += '<sup><a href="#fn-' + n + '"' + (first ? ' id="fnref-' + n + '"' : '') +
+                            '>' + n + '</a></sup>';
+                    }
+                    ctx.lineStart = false;
+                    pos = rt;
+                });
+                emitText(ctx, src.slice(pos, to));
+            }
+
+            // A node that is a reference, sits inside one or cuts across one is left in
+            // the source run, so emitSource renders the reference whole.
+            function crossesRef(c) {
+                return fn.refs.some(function(r) {
+                    const rf = r.from - off, rt = r.to - off;
+                    const overlaps = rf < c.to && c.from < rt;
+                    const contains = c.from <= rf && rt <= c.to && (c.from < rf || rt < c.to);
+                    return overlaps && !contains;
+                });
+            }
+
+            function childList(node) {
+                const list = [];
+                for (let c = node.firstChild; c; c = c.nextSibling) list.push(c);
+                return list;
+            }
+
+            // Appends node's inline content between from and to.
+            function inline(node, from, to, ctx) {
+                let pos = from;
+                for (let c = node.firstChild; c; c = c.nextSibling) {
+                    if (c.to <= from) continue;
+                    if (c.from >= to) break;
+                    if (crossesRef(c)) continue;
+                    emitSource(ctx, pos, c.from);
+                    inlineNode(c, ctx);
+                    pos = c.to;
+                }
+                emitSource(ctx, pos, to);
+            }
+
+            function wrap(tag, node, ctx) {
+                ctx.out += '<' + tag + '>';
+                inline(node, node.from, node.to, ctx);
+                ctx.out += '</' + tag + '>';
+            }
+
+            function inlineNode(node, ctx) {
+                const name = node.name;
+                if (INLINE_SKIP.has(name)) return;
+                if (name === 'StrongEmphasis') return wrap('strong', node, ctx);
+                if (name === 'Emphasis') return wrap('em', node, ctx);
+                if (name === 'Strikethrough') return wrap('s', node, ctx);
+                if (name === 'InlineCode') {
+                    const marks = node.getChildren('CodeMark');
+                    let code = src.slice(marks[0] ? marks[0].to : node.from, marks[1] ? marks[1].from : node.to);
+                    if (/^ .*[^ ].* $/.test(code)) code = code.slice(1, -1);
+                    ctx.out += '<code>' + escapeHtml(code) + '</code>';
+                    ctx.lineStart = false;
+                    return;
+                }
+                if (name === 'Escape') {
+                    emitText(ctx, src.slice(node.from + 1, node.to));
+                    return;
+                }
+                if (name === 'HardBreak') {
+                    ctx.out = ctx.out.replace(/[ \t]+$/, '') + '<br>';
+                    ctx.lineStart = true;
+                    return;
+                }
+                if (name === 'Link' || name === 'Image' || name === 'Autolink') return linkNode(node, ctx);
+                if (name === 'URL') {
+                    const text = src.slice(node.from, node.to);
+                    const href = safeUrl(text);
+                    if (href) ctx.out += '<a href="' + escapeHtml(href) + '">' + escapeHtml(text) + '</a>';
+                    else emitText(ctx, text);
+                    ctx.lineStart = false;
+                    return;
+                }
+                if (name === 'HTMLTag' || name === 'Comment' || name === 'ProcessingInstruction') {
+                    emitText(ctx, src.slice(node.from, node.to));
+                    return;
+                }
+                // Anything else (Superscript, Emoji, Entity…) shows as the editor shows it: literal.
+                emitLiteral(node, ctx);
+            }
+
+            // Source text of node, rendering only its formatting children (marks stay visible).
+            function emitLiteral(node, ctx) {
+                let pos = node.from;
+                for (let c = node.firstChild; c; c = c.nextSibling) {
+                    emitText(ctx, src.slice(pos, c.from));
+                    if (INLINE_SKIP.has(c.name)) emitText(ctx, src.slice(c.from, c.to));
+                    else inlineNode(c, ctx);
+                    pos = c.to;
+                }
+                emitText(ctx, src.slice(pos, node.to));
+            }
+
+            function linkNode(node, ctx) {
+                const marks = node.getChildren('LinkMark');
+                const urlNode = node.getChild('URL');
+                if (node.name === 'Autolink') {
+                    return inlineNode(urlNode || node, ctx);
+                }
+                const href = urlNode ? safeUrl(src.slice(urlNode.from, urlNode.to)) : null;
+                const textFrom = marks[0] ? marks[0].to : node.from;
+                const textTo = marks[1] ? marks[1].from : node.to;
+                if (!urlNode) {
+                    // [text] with no URL (e.g. "[sic]") stays as written
+                    emitText(ctx, src.slice(node.from, textFrom));
+                    inline(node, textFrom, textTo, ctx);
+                    emitText(ctx, src.slice(textTo, node.to));
+                    return;
+                }
+                if (node.name === 'Image') {
+                    if (href) {
+                        ctx.out += '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(src.slice(textFrom, textTo)) + '">';
+                        ctx.lineStart = false;
+                    } else {
+                        emitText(ctx, src.slice(textFrom, textTo));
+                    }
+                    return;
+                }
+                if (href) ctx.out += '<a href="' + escapeHtml(href) + '">';
+                inline(node, textFrom, textTo, ctx);
+                if (href) ctx.out += '</a>';
+            }
+
+            function inlineHtml(node, from, to) {
+                const ctx = { out: '', lineStart: true };
+                inline(node, from, to, ctx);
+                return ctx.out.replace(/(<br>)+$/, '');
+            }
+
+            function block(node, inListItem) {
+                const name = node.name;
+                const h = /^(?:ATX|Setext)Heading(\d)$/.exec(name);
+                if (h) {
+                    let to = node.to;
+                    if (name.indexOf('Setext') === 0) {
+                        const mark = node.getChildren('HeaderMark').pop();
+                        if (mark) to = mark.from;
+                    }
+                    return '<h' + h[1] + '>' + inlineHtml(node, node.from, to).trim() + '</h' + h[1] + '>';
+                }
+                if (name === 'Paragraph' || name === 'Task') {
+                    const html = inlineHtml(node, node.from, node.to);
+                    return inListItem ? html : '<p>' + html + '</p>';
+                }
+                if (name === 'Blockquote') {
+                    return '<blockquote>' + childList(node).filter(function(c) { return c.name !== 'QuoteMark'; })
+                        .map(function(c) { return block(c, false); }).join('') + '</blockquote>';
+                }
+                if (name === 'BulletList' || name === 'OrderedList') {
+                    let open = name === 'BulletList' ? '<ul>' : '<ol>';
+                    if (name === 'OrderedList') {
+                        const first = node.firstChild && node.firstChild.getChild('ListMark');
+                        const start = first ? parseInt(src.slice(first.from, first.to), 10) : 1;
+                        if (start !== 1) open = '<ol start="' + start + '">';
+                    }
+                    const items = node.getChildren('ListItem').map(function(item) {
+                        const kids = childList(item).filter(function(c) { return c.name !== 'ListMark'; });
+                        const paras = kids.filter(function(c) { return c.name === 'Paragraph' || c.name === 'Task'; }).length;
+                        return '<li>' + kids.map(function(c) { return block(c, paras === 1); }).join('') + '</li>';
+                    });
+                    return open + items.join('') + (name === 'BulletList' ? '</ul>' : '</ol>');
+                }
+                if (name === 'HorizontalRule') return '<hr>';
+                if (name === 'FencedCode') {
+                    // Inside a quote or list item Lezer gives one CodeText per line (the
+                    // > and indent prefixes sit between them); blank lines have none.
+                    let code = '', prevEnd = -1;
+                    node.getChildren('CodeText').forEach(function(ct) {
+                        if (prevEnd >= 0) code += '\n'.repeat(Math.max(1, (src.slice(prevEnd, ct.from).match(/\n/g) || []).length));
+                        const text = src.slice(ct.from, ct.to).replace(/\n$/, '');   // a line's piece ends with its \n
+                        code += text;
+                        prevEnd = ct.from + text.length;
+                    });
+                    return '<pre><code>' + escapeHtml(code) + '</code></pre>';
+                }
+                if (name === 'Table') {
+                    warn('tables');
+                    return '<pre>' + escapeHtml(src.slice(node.from, node.to)) + '</pre>';
+                }
+                // Raw HTML, link definitions and anything unknown: shown as written.
+                const ctx = { out: '', lineStart: true };
+                emitText(ctx, src.slice(node.from, node.to).replace(/\n+$/, ''));
+                return ctx.out ? '<p>' + ctx.out + '</p>' : '';
+            }
+
+            const blocks = childList(tree.topNode).map(function(c) { return block(c, false); })
+                .filter(function(b) { return b; });
+
+            // A note's text after its marker, parsed on its own.
+            function noteHtml(def) {
+                src = md.slice(def.markerTo, def.lineTo);
+                off = def.markerTo;
+                const para = parser.parse(src).topNode.firstChild;
+                const html = para ? inlineHtml(para, para.from, para.to) : '';
+                src = masked;
+                off = 0;
+                return html.trim();
+            }
+
+            if (fn.numbers.size) {
+                const labels = Array.from(fn.numbers.keys());   // in order of first reference
+                const items = labels.map(function(label) {
+                    const def = fn.defs.get(label);
+                    const n = fn.numbers.get(label);
+                    const text = def ? noteHtml(def) : '';
+                    return (staticNotes ? '<li>' : '<li id="fn-' + n + '">') + text + '</li>';
+                });
+                blocks.push('<h3>Notes</h3>', '<ol>' + items.join('') + '</ol>');
+            }
+            const orphan = fn.defList.some(function(d) {
+                return !fn.numbers.has(d.label) && md.slice(d.markerTo, d.lineTo).trim();
+            });
+            if (orphan) warn('unreferenced notes');
+            return { html: blocks.join('\n'), warnings: warnings };
+        }
+
+        // html -> Markdown, for rich pastes (and Substack pulls later). Parsed with
+        // DOMParser, never put into the live page, so nothing in it runs or loads.
+        // Endnotes come back as [^1], [^2]… in reference order, note lines at the end.
+        const H2M_BLOCK = /^(P|DIV|SECTION|ARTICLE|HEADER|FOOTER|MAIN|ASIDE|NAV|FIGURE|FIGCAPTION|H[1-6]|BLOCKQUOTE|UL|OL|LI|PRE|HR|TABLE|DL|DT|DD|ADDRESS)$/;
+        const H2M_DROP = /^(SCRIPT|STYLE|HEAD|META|TITLE|LINK|NOSCRIPT|TEMPLATE|BUTTON|INPUT|SELECT|TEXTAREA|SVG|IFRAME|OBJECT)$/;
+
+        function htmlToMarkdown(html) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const body = doc.body;
+            const notes = new Map();      // note number as shown ("1") -> element holding its text
+            const refNumbers = new Map(); // same key -> our number, in order of first reference
+
+            function isRefAnchor(a) {
+                const href = a.getAttribute('href') || '';
+                return a.classList.contains('footnote-anchor') ||
+                    (/^#fn/i.test(href) && !/^#fnref/i.test(href) && !!a.closest('sup'));
+            }
+            function isBackLink(a) {
+                const href = a.getAttribute('href') || '';
+                return /^#(fnref|footnote-anchor)/i.test(href) || a.classList.contains('footnote-number');
+            }
+
+            // Take the notes out first: lists of li[id^=fn] (plus a "Notes" heading right
+            // before them) and Substack's div.footnote.
+            body.querySelectorAll('ol').forEach(function(ol) {
+                const items = Array.from(ol.children).filter(function(c) { return c.tagName === 'LI'; });
+                if (!items.length || !items.every(function(li) { return /^fn/i.test(li.id); })) return;
+                const start = parseInt(ol.getAttribute('start'), 10) || 1;
+                items.forEach(function(li, i) { notes.set(String(start + i), li); });
+                const prev = ol.previousElementSibling;
+                if (prev && /^H[1-6]$/.test(prev.tagName) && prev.textContent.trim() === 'Notes') prev.remove();
+                ol.remove();
+            });
+            body.querySelectorAll('div.footnote').forEach(function(div, i) {
+                const num = div.querySelector('.footnote-number');
+                notes.set(num ? num.textContent.trim() : String(i + 1), div.querySelector('.footnote-content') || div);
+                div.remove();
+            });
+
+            function escapeText(text) {
+                return text.replace(/\\/g, '\\\\').replace(/\*/g, '\\*').replace(/`/g, '\\`').replace(/\[\^/g, '\\[^');
+            }
+
+            function hasBlockChild(el) {
+                return Array.from(el.querySelectorAll('*')).some(function(d) { return H2M_BLOCK.test(d.tagName); });
+            }
+
+            // Formatting an element carries, from its tag and its inline style
+            // (Google Docs and Word mark bold/italic with styles on spans).
+            function marksFor(el) {
+                const tag = el.tagName;
+                let bold = tag === 'STRONG' || tag === 'B';
+                let italic = tag === 'EM' || tag === 'I';
+                let strike = tag === 'S' || tag === 'DEL' || tag === 'STRIKE';
+                const st = el.style;
+                if (st && st.fontWeight) {
+                    const fw = st.fontWeight;
+                    bold = fw === 'bold' || fw === 'bolder' || parseInt(fw, 10) >= 600;
+                }
+                if (st && st.fontStyle) italic = st.fontStyle === 'italic' || st.fontStyle === 'oblique';
+                if (st && /line-through/.test(st.textDecoration || st.textDecorationLine || '')) strike = true;
+                const marks = (bold ? ['**'] : []).concat(italic ? ['*'] : [], strike ? ['~~'] : []);
+                return { open: marks.join(''), close: marks.reverse().join('') };
+            }
+
+            // Edge whitespace goes outside the markers: "**word** next", never "**word **next".
+            function wrapMarks(mark, inner) {
+                if (!mark.open || !inner.trim()) return inner;
+                const lead = inner.match(/^\s*/)[0], trail = inner.match(/\s*$/)[0];
+                return lead + mark.open + inner.trim() + mark.close + trail;
+            }
+
+            // Neighbouring runs with the same formatting are joined first: Google Docs
+            // splits words into runs, and "**Hel****lo**" would show its asterisks.
+            function inline(node) {
+                let out = '', run = null;
+                function flushRun() {
+                    if (run) out += wrapMarks(run.mark, run.inner);
+                    run = null;
+                }
+                node.childNodes.forEach(function(c) {
+                    const mark = c.nodeType === 1 && !/^(A|IMG|CODE|BR)$/.test(c.tagName) && !H2M_DROP.test(c.tagName) ? marksFor(c) : null;
+                    if (mark && mark.open) {
+                        const inner = inline(c);
+                        if (run && run.mark.open === mark.open) run.inner += inner;
+                        else { flushRun(); run = { mark: mark, inner: inner }; }
+                        return;
+                    }
+                    flushRun();
+                    out += inlineNode(c);
+                });
+                flushRun();
+                return out;
+            }
+
+            function inlineNode(node) {
+                if (node.nodeType === 3) return escapeText(node.nodeValue.replace(/\s+/g, ' '));
+                if (node.nodeType !== 1) return '';
+                const el = node, tag = el.tagName;
+                if (H2M_DROP.test(tag)) return '';
+                if (tag === 'BR') return '\n';
+                if (tag === 'IMG') {
+                    // Only web images: a pasted data: image would be hundreds of KB of text
+                    const src = el.getAttribute('src');
+                    if (!src || (/^[a-z][a-z0-9+.-]*:/i.test(src) && !/^https?:/i.test(src))) return '';
+                    return '![' + (el.getAttribute('alt') || '') + '](' + src + ')';
+                }
+                if (tag === 'CODE') {
+                    const text = el.textContent;
+                    const longest = (text.match(/`+/g) || []).reduce(function(m, r) { return Math.max(m, r.length); }, 0);
+                    const ticks = '`'.repeat(longest + 1);
+                    const pad = /^`|`$/.test(text) ? ' ' : '';
+                    return ticks + pad + text + pad + ticks;
+                }
+                if (tag === 'A') {
+                    if (isRefAnchor(el)) {
+                        const key = el.textContent.trim().replace(/^\[|\]$/g, '');
+                        if (!refNumbers.has(key)) refNumbers.set(key, refNumbers.size + 1);
+                        return '[^' + refNumbers.get(key) + ']';
+                    }
+                    if (isBackLink(el)) return '';
+                    const href = el.getAttribute('href');
+                    const text = inline(el);
+                    if (!href || href.charAt(0) === '#') return text;
+                    const core = text.trim();
+                    if (core === href || 'mailto:' + core === href) return core;
+                    const lead = text.match(/^\s*/)[0], trail = text.match(/\s*$/)[0];
+                    const dest = /[\s()]/.test(href) ? '<' + href + '>' : href;
+                    return lead + '[' + core + '](' + dest + ')' + trail;
+                }
+                return wrapMarks(marksFor(el), inline(el));
+            }
+
+            // An inline run becomes a paragraph: lines trimmed, block markers at line
+            // starts escaped so they stay text.
+            function paragraph(text) {
+                return text.split('\n').map(function(line) {
+                    return line.replace(/ {2,}/g, ' ').trim().replace(/^(#{1,6}(?=\s|$)|>|[-+](?=\s)|\d+(?=\.\s))/, function(m) {
+                        return /^\d/.test(m) ? m + '\\' : '\\' + m;
+                    });
+                }).join('\n').replace(/^\n+|\n+$/g, '');
+            }
+
+            function blocks(container) {
+                const out = [];
+                let run = '';
+                function flush() {
+                    const p = paragraph(run);
+                    if (p) out.push(p);
+                    run = '';
+                }
+                container.childNodes.forEach(function(c) {
+                    if (c.nodeType === 1 && H2M_DROP.test(c.tagName)) return;
+                    const isBlock = c.nodeType === 1 && (H2M_BLOCK.test(c.tagName) || hasBlockChild(c));
+                    if (!isBlock) { run += inlineNode(c); return; }
+                    flush();
+                    blockNode(c).forEach(function(b) { if (b) out.push(b); });
+                });
+                flush();
+                return out;
+            }
+
+            function list(el) {
+                const ordered = el.tagName === 'OL';
+                let n = parseInt(el.getAttribute('start'), 10) || 1;
+                const lines = [];
+                let lastIndent = '';
+                Array.from(el.children).forEach(function(li) {
+                    if (li.tagName === 'UL' || li.tagName === 'OL') {
+                        // Google Docs nests a list straight inside a list, not inside an li
+                        const nested = list(li).split('\n').map(function(line) { return line ? lastIndent + line : line; }).join('\n');
+                        if (lines.length) lines[lines.length - 1] += '\n' + nested;
+                        else lines.push(nested);
+                        return;
+                    }
+                    if (li.tagName !== 'LI') return;
+                    const marker = ordered ? (n++) + '. ' : '- ';
+                    const indent = ' '.repeat(marker.length);
+                    lastIndent = indent;
+                    const content = blocks(li).join('\n').split('\n').map(function(line, i) {
+                        return i === 0 ? marker + line : (line ? indent + line : line);
+                    }).join('\n');
+                    lines.push(content || marker.trim());
+                });
+                return lines.join('\n');
+            }
+
+            function blockNode(el) {
+                const tag = el.tagName;
+                const h = /^H([1-6])$/.exec(tag);
+                if (h) {
+                    const text = paragraph(inline(el)).replace(/\n/g, ' ');
+                    return text ? ['#'.repeat(+h[1]) + ' ' + text.replace(/^\\(?=#)/, '')] : [];
+                }
+                if (tag === 'P') return [paragraph(inline(el))];
+                if (tag === 'HR') return ['---'];
+                if (tag === 'UL' || tag === 'OL') return [list(el)];
+                if (tag === 'PRE') {
+                    const kids = Array.from(el.childNodes).filter(function(c) { return c.nodeType === 1 || c.nodeValue.trim(); });
+                    const text = el.textContent.replace(/\n$/, '');
+                    if (kids.length === 1 && kids[0].tagName === 'CODE') return ['```\n' + text + '\n```'];
+                    return [text];
+                }
+                if (tag === 'BLOCKQUOTE') {
+                    return [blocks(el).join('\n\n').split('\n').map(function(line) {
+                        return line ? '> ' + line : '>';
+                    }).join('\n')];
+                }
+                if (tag === 'TABLE') {
+                    const rows = Array.from(el.querySelectorAll('tr')).map(function(tr) {
+                        return '| ' + Array.from(tr.children).map(function(td) {
+                            return paragraph(inline(td)).replace(/\n/g, ' ').replace(/\|/g, '\\|');
+                        }).join(' | ') + ' |';
+                    });
+                    if (rows.length) rows.splice(1, 0, '|' + rows[0].split(' | ').map(function() { return '---'; }).join('|') + '|');
+                    return [rows.join('\n')];
+                }
+                return blocks(el);   // containers: div, section, Google Docs' <b> wrapper…
+            }
+
+            let md = blocks(body).join('\n\n');
+
+            // Notes in reference order; notes nothing refers to follow, so none is lost.
+            const lines = [];
+            refNumbers.forEach(function(n, key) {
+                const el = notes.get(key);
+                lines.push('[^' + n + ']: ' + (el ? blocks(el).join(' ').replace(/\n/g, ' ') : ''));
+            });
+            let next = refNumbers.size;
+            notes.forEach(function(el, key) {
+                if (!refNumbers.has(key)) lines.push('[^' + (++next) + ']: ' + blocks(el).join(' ').replace(/\n/g, ' '));
+            });
+            if (lines.length) md += (md ? '\n\n' : '') + lines.join('\n');
+            return md;
+        }
+
+        // === COPY & PASTE ===
+        // ⌃⌘C (or Export → Copy for Substack) puts the document on the clipboard as rich
+        // text plus the Markdown. Nothing here talks to Substack: Drew pastes it himself.
+
+        // The selection, plus the note lines (from fullText) for references it doesn't define.
+        function withReferencedNotes(selection, fullText) {
+            const sel = scanFootnotes(selection), full = scanFootnotes(fullText);
+            const lines = [];
+            sel.numbers.forEach(function(n, label) {
+                const d = full.defs.get(label);
+                if (!sel.defs.has(label) && d) lines.push(fullText.slice(d.lineFrom, d.lineTo));
+            });
+            return lines.length ? selection.replace(/\s+$/, '') + '\n\n' + lines.join('\n') : selection;
+        }
+
+        // Rich pastes become Markdown (Drew, 2026-11-30). Only HTML that carries
+        // formatting is converted, so text from code editors and terminals keeps its
+        // spacing. ⌘⇧V pastes plain text instead.
+        let plainPasteUntil = 0;   // set by ⌘⇧V: the next paste stays plain
+
+        function htmlHasFormatting(html) {
+            const body = new DOMParser().parseFromString(html, 'text/html').body;
+            // Code editors and terminals: monospace + white-space: pre. Their italic
+            // comments aren't formatting, and the plain text keeps the spacing.
+            const styled = Array.from(body.querySelectorAll('[style]'));
+            const codeLike = !body.querySelector('[id^="docs-internal-guid"]') && styled.some(function(el) {
+                return /^pre/.test(el.style.whiteSpace) && /mono|menlo|monaco|consolas|courier/i.test(el.style.fontFamily);
+            });
+            if (codeLike) return false;
+            const tags = 'strong, b, em, i, s, del, strike, a[href], img, h1, h2, h3, h4, h5, h6, li, blockquote, sup, code, pre, hr';
+            const tagged = Array.from(body.querySelectorAll(tags)).some(function(el) {
+                return !(el.tagName === 'B' && /^docs-internal-guid/.test(el.id));   // Google Docs' wrapper
+            });
+            if (tagged) return true;
+            return styled.some(function(el) {
+                const fw = el.style.fontWeight;
+                return fw === 'bold' || parseInt(fw, 10) >= 600 || el.style.fontStyle === 'italic';
+            });
+        }
+
+        // Renames every footnote label in md to the next whole number not in takenLabels.
+        function relabelFootnotes(md, takenLabels) {
+            const fn = scanFootnotes(md);
+            const names = new Map();
+            let next = 1;
+            const labels = Array.from(fn.numbers.keys()).concat(fn.defList.map(function(d) { return d.label; }));
+            labels.forEach(function(label) {
+                if (names.has(label)) return;
+                while (takenLabels.has(String(next))) next++;
+                names.set(label, String(next++));
+            });
+            const edits = fn.refs.map(function(r) { return { from: r.from, to: r.to, label: r.label }; });
+            fn.defList.forEach(function(d) {
+                const from = d.lineFrom + md.slice(d.lineFrom).match(/^ */)[0].length;
+                edits.push({ from: from, to: from + d.label.length + 3, label: d.label });
+            });
+            edits.sort(function(a, b) { return b.from - a.from; });
+            edits.forEach(function(e) {
+                md = md.slice(0, e.from) + '[^' + names.get(e.label) + ']' + md.slice(e.to);
+            });
+            return md;
+        }
+
+        // Note lines out of md: { body, notes }.
+        function splitNotes(md) {
+            const fn = scanFootnotes(md);
+            const noteStarts = new Set(fn.defList.map(function(d) { return d.lineFrom; }));
+            const body = [], notes = [];
+            let pos = 0;
+            md.split('\n').forEach(function(line) {
+                (noteStarts.has(pos) ? notes : body).push(line);
+                pos += line.length + 1;
+            });
+            return { body: body.join('\n').replace(/\s+$/, ''), notes: notes };
+        }
+
+        // Body at the selection; pasted notes, relabelled, at the end of the document where
+        // syncFootnotesFilter sorts them into the notes section. One undo step.
+        function insertConvertedMarkdown(view, md) {
+            const state = view.state, doc = state.doc.toString();
+            const own = scanFootnotes(doc);
+            const taken = new Set(Array.from(own.numbers.keys()).concat(own.defList.map(function(d) { return d.label; })));
+            const parts = splitNotes(relabelFootnotes(md, taken));
+            const sel = state.selection.main;
+            const changes = [{ from: sel.from, to: sel.to, insert: parts.body }];
+            if (parts.notes.length) {
+                // The gap depends on how the document ends once the body is in (the body
+                // itself may be what ends it).
+                const after = doc.slice(0, sel.from) + parts.body + doc.slice(sel.to);
+                const lastLine = after.slice(after.lastIndexOf('\n') + 1);
+                const tail = after.slice(-2);
+                const gap = FOOTNOTE_DEF_RE.test(lastLine) ? '\n' :
+                    tail === '\n\n' ? '' : after.length && tail.slice(-1) === '\n' ? '\n' : '\n\n';
+                changes.push({ from: doc.length, insert: gap + parts.notes.join('\n') });
+            }
+            view.dispatch({
+                changes: changes,
+                selection: { anchor: sel.from + parts.body.length },
+                userEvent: 'input.paste',
+                scrollIntoView: true
+            });
+        }
+
+        function handleEditorPaste(event, view) {
+            if (plainPasteUntil) {
+                const armed = Date.now() < plainPasteUntil;
+                plainPasteUntil = 0;
+                if (armed) return false;   // ⌘⇧V: CodeMirror pastes the plain text
+            }
+            const data = event.clipboardData;
+            const html = data && data.getData('text/html');
+            if (!html || !htmlHasFormatting(html)) return false;
+            const md = htmlToMarkdown(html);
+            if (!md.trim()) return false;
+            event.preventDefault();
+            insertConvertedMarkdown(view, md);
+            return true;
+        }
+
+        // ⌘⇧V. Chrome sends a paste event for it; Safari may not, so if none arrives
+        // the clipboard is read directly (Safari asks with a small "Paste" bubble).
+        function armPlainPaste(view) {
+            plainPasteUntil = Date.now() + 500;
+            setTimeout(function() {
+                if (!plainPasteUntil) return;   // the paste event came
+                plainPasteUntil = 0;
+                if (!navigator.clipboard || !navigator.clipboard.readText) {
+                    flashStatus('Plain paste needs clipboard permission');
+                    return;
+                }
+                navigator.clipboard.readText().then(function(text) {
+                    if (text) view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
+                }, function() {
+                    flashStatus('Plain paste needs clipboard permission');
+                });
+            }, 150);
+        }
+
+        // A short message where the word count sits, then the word count again.
+        let flashTimer = null;
+        function flashStatus(message) {
+            wordCountEl.textContent = message;
+            clearTimeout(flashTimer);
+            flashTimer = setTimeout(updateWordCount, 2000);
+        }
+
+        // Called straight from the key or click handler: Safari only allows clipboard
+        // writes inside the user's gesture.
+        function copyRichText() {
+            const view = getEditorView();
+            const full = getEditorText();
+            let text = full;
+            if (view && !view.state.selection.main.empty) {
+                const sel = view.state.selection.main;
+                text = withReferencedNotes(view.state.sliceDoc(sel.from, sel.to), full);
+            }
+            if (!text.trim()) {
+                flashStatus('Nothing to copy');
+                return Promise.resolve();
+            }
+            const failed = function(e) {
+                console.warn('Copy failed:', e && e.message);
+                flashStatus('Copy failed');
+            };
+            if (!getMarkdownParser()) {
+                return navigator.clipboard.writeText(text).then(function() {
+                    flashStatus('Copied as plain text');
+                }, failed);
+            }
+            const out = markdownToHtml(text, { footnotes: 'static' });
+            const item = new ClipboardItem({
+                'text/html': new Blob([out.html], { type: 'text/html' }),
+                'text/plain': new Blob([text], { type: 'text/plain' })
+            });
+            return navigator.clipboard.write([item]).then(function() {
+                let message = 'Copied for Substack';
+                if (out.warnings.indexOf('tables') >= 0) message += ' · tables as plain text';
+                if (out.warnings.indexOf('unreferenced notes') >= 0) message += ' · unreferenced notes left out';
+                flashStatus(message);
+            }, failed);
+        }
+
 let ideas = [];
 let editingId = null;
 let exportMenuOpen = false;
@@ -2693,9 +3439,9 @@ async function init() {
                 const mod = e.metaKey || e.ctrlKey;
 
                 if (exportMenuOpen && !mod) {
-                    if (e.key >= '1' && e.key <= '3') {
+                    if (e.key >= '1' && e.key <= '4') {
                         e.preventDefault();
-                        const formats = ['txt', 'md', 'html'];
+                        const formats = ['txt', 'md', 'html', 'substack'];
                         exportAs(formats[parseInt(e.key) - 1]);
                         return;
                     }
@@ -2771,6 +3517,19 @@ async function init() {
                         e.preventDefault();
                         toggleFind(cmView);
                     }
+                }
+
+                // ⌃⌘C copies as rich text for Substack (endnotes included). Not ⌘⇧C:
+                // clipboard managers (Maccy) and Safari's element picker use it.
+                if (e.metaKey && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC') {
+                    e.preventDefault();
+                    copyRichText();
+                }
+
+                // ⌘⇧V pastes plain text (rich pastes become Markdown otherwise)
+                if (mod && e.shiftKey && !e.altKey && e.code === 'KeyV') {
+                    const view = getEditorView();
+                    if (view && view.contentDOM.contains(e.target)) armPlainPaste(view);
                 }
 
                 // Endnotes: ⌘⇧6 (⌘^) inserts the next note, ⌘J jumps reference <-> note
@@ -4436,6 +5195,9 @@ async function init() {
                 case 'html':
                     exportHTML(text, filename);
                     break;
+                case 'substack':
+                    copyRichText();
+                    break;
             }
         }
 
@@ -4450,15 +5212,24 @@ async function init() {
         }
 
         function exportHTML(text, filename) {
-            const paragraphs = text.split('\n\n').map(para => 
-                `<p>${para.replace(/\n/g, '<br>')}</p>`
-            ).join('');
+            const blob = new Blob([buildExportHtml(text, filename)], { type: 'text/html' });
+            downloadBlob(blob, `${filename}.html`);
+        }
 
-            const html = `<!DOCTYPE html>
+        // Plain paragraphs, escaped: HTML export when the editor (and its parser) didn't load.
+        function plainParagraphsHtml(text) {
+            return text.split('\n\n').map(function(para) {
+                return '<p>' + escapeHtml(para).replace(/\n/g, '<br>') + '</p>';
+            }).join('\n');
+        }
+
+        function buildExportHtml(text, title) {
+            const body = getMarkdownParser() ? markdownToHtml(text).html : plainParagraphsHtml(text);
+            return `<!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>${filename}</title>
+    <title>${escapeHtml(title)}</title>
     <style>
         body {
             font-family: Georgia, serif;
@@ -4471,15 +5242,28 @@ async function init() {
         p {
             margin-bottom: 1.5em;
         }
+        blockquote {
+            margin: 0 0 1.5em;
+            padding-left: 1em;
+            border-left: 3px solid #ccc;
+            color: #555;
+        }
+        pre {
+            white-space: pre-wrap;
+            font-size: 0.9em;
+        }
+        sup {
+            line-height: 0;
+        }
+        img {
+            max-width: 100%;
+        }
     </style>
 </head>
 <body>
-${paragraphs}
+${body}
 </body>
 </html>`;
-            
-            const blob = new Blob([html], { type: 'text/html' });
-            downloadBlob(blob, `${filename}.html`);
         }
 
         function downloadBlob(blob, filename) {
