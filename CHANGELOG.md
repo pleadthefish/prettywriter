@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-30 — Copy for Substack (⌃⌘C), rich paste, and plain paste (⌘⇧V)
+
+- **⌃⌘C copies for Substack.** The document (or just the selection) goes on the
+  clipboard as formatted text: headings, bold, italics, links, quotes, lists and
+  code. Paste it into a Substack draft with ⌘V. It's also option 4 in the Export
+  menu (⌘E).
+- **Endnotes come along** as superscript numbers (¹ ²) with a numbered Notes list
+  at the end. Copying a selection brings the notes it refers to. Substack's own
+  footnotes can't be made by pasting, so for now they're static text.
+- **Rich pastes become Markdown.** Formatted text copied from a web page, Google
+  Docs or a Substack post arrives as clean Markdown, footnotes included. Pasted
+  notes are renumbered so they never clash with yours.
+- **⌘⇧V pastes plain text,** with no conversion.
+- **Cleaner HTML export.** ⌘E → HTML now goes through the same converter: your
+  text is escaped properly, line breaks are kept, and endnotes become linked
+  superscripts and a Notes list.
+- Tables come through as plain text (Substack has none), and the status line says so.
+- Not ⌘⇧C: Maccy and Safari's element picker already use it.
+
+Design: `docs/superpowers/specs/2026-11-25-publishing-hub-design.md`
+
 ## 2026-11-25 — Find (⌘F), and fullscreen moves to ⌃⌘F
 
 - **⌘F opens Find** at the top of the editor, the way it does everywhere else. It
@@ -55,7 +76,7 @@ For long essays: endnotes written in standard Markdown footnote syntax
 - **Mismatches show faded:** a reference without a note, or a note nothing refers
   to.
 - **Not yet:** endnotes in the HTML export or in copy-out for Substack and the
-  website. That's a separate piece of work.
+  website. That's a separate piece of work. *(Added 2026-11-30.)*
 
 Design: `docs/superpowers/specs/2026-11-24-endnotes-design.md`
 

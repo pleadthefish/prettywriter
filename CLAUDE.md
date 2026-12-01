@@ -168,6 +168,12 @@ page load** (so edits users make to it are not kept).
 
 ## Current work in progress
 
+**Publishing hub** (`docs/superpowers/specs/2026-11-25-publishing-hub-design.md`).
+Phase A (Markdown ↔ HTML, ⌃⌘C Copy for Substack, rich paste, ⌘⇧V plain paste) is done
+and checked in Safari. Substack's editor makes no native footnotes from pasted HTML,
+so ⌃⌘C writes endnotes as static ¹ ² numbers and a Notes list; native footnotes wait
+for the Phase 2a draft sync. Next phases need the v2 Tauri app (Phase 0).
+
 **Print shop (Printful integration).** UI is complete: hover the photo credit →
 "Order Print" → gallery → size selection (8×10 $25, 11×14 $40, 16×20 $65) →
 lightbox. `selectSize()` is a stub that logs and alerts "coming soon"; a

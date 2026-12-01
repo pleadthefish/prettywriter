@@ -149,7 +149,8 @@ This is items 1 and 2 of the brief's "Next up", and the foundation for Substack 
 - `htmlToMarkdown(html)` handles pasted web content now and Substack pulls later. Use a
   DOM walker or a pinned library, preferring no new dependency. HTML footnotes map back
   to `[^n]` / `[^n]:`.
-- **⌘⇧C copies as rich text.** Write `text/html` and `text/plain` to the clipboard
+- **⌃⌘C copies as rich text** (planned as ⌘⇧C; moved 2026-11-30 because Maccy and
+  Safari's element picker take ⌘⇧C). Write `text/html` and `text/plain` to the clipboard
   together (`navigator.clipboard.write` with a `ClipboardItem`). Test in Safari and in
   Tauri's WebKit view. The keyboard shortcut counts as the user gesture Safari requires.
 - **Paste conversion (on by default):** when a paste contains `text/html`, convert it to
@@ -162,9 +163,20 @@ This is items 1 and 2 of the brief's "Next up", and the foundation for Substack 
   long bare URLs and **endnotes** (including word labels and out-of-order labels).
 - Round trip: `htmlToMarkdown(markdownToHtml(doc))` equals `doc` (normalized) for every
   supported element. Write down what's lossy.
-- Manual check: paste ⌘⇧C output into a real Substack draft, and the formatting
+- Manual check: paste ⌃⌘C output into a real Substack draft, and the formatting
   (endnotes included) survives.
 - No regressions in the live editor, and the textarea fallback still works.
+
+**Results of Drew's checks (Safari, 2026-11-30)**
+- ⌃⌘C into a Substack draft: formatting survives. Endnotes can't become Substack's own
+  footnotes by paste (see Phase 2a), so they arrive as static superscripts (¹ ²) and a
+  Notes list, which looks right. The first two attempts (`<sup>` links, then Substack's
+  own `footnote-anchor` markup) pasted as links back to localhost.
+- ⌘⇧V pastes plain text in Safari, with no "Paste" bubble. ⌘⌥⇧V isn't needed.
+- Rich paste from a web article, Google Docs and a Substack post gives clean Markdown.
+- Safari doesn't claim ⌃⌘C or ⌘⇧V.
+- Lossy round trip: ⌃⌘C's static endnotes don't come back as `[^n]` if pasted back in
+  (⌘E's linked endnotes and Substack's own footnotes do).
 
 ### Phase 0: v2 Tauri — amendments to the existing v2 work
 
@@ -313,7 +325,7 @@ Separately, ⌘⇧P currently also toggles Projects (a known bug).
 | Converting between Markdown and Substack's format loses things | Fixture tests, opaque tokens for Substack-only elements, documented losses |
 | Clipboard behavior in Safari and Tauri WebKit | Test early in Phase A |
 | Images | Remote images pass through unchanged. **Local images in v2 have to be uploaded to Substack:** check the upload endpoint in 2a, or defer |
-| Endnotes in Substack | Native Substack footnotes may not come from pasted HTML. Test in Phase A; the draft API may be the only way to get native footnotes |
+| Endnotes in Substack | **Confirmed in Phase A:** pasted HTML never makes native footnotes. The draft API (or the editor's `insertFootnote()`) is the only way |
 | Secrets leaking into the vault or git | Keychain only; add a pre-commit check for secrets in `.prettywriter/` |
 
 ## 9. Open questions for Drew
