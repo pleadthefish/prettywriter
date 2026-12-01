@@ -96,7 +96,7 @@ Key areas in the script, by feature:
   walks the editor's own Lezer parser (`getMarkdownParser()`) plus `scanFootnotes()`; blank lines
   make paragraphs, a single line break is `<br>`, all text escaped. `htmlToMarkdown(html)` walks a
   `DOMParser` document (Google Docs styles, Substack and `#fn` footnotes). Needs CodeMirror loaded.
-- **Copy & paste:** `// === COPY & PASTE ===` — `copyRichText()` (⌘⇧C) writes text/html + the
+- **Copy & paste:** `// === COPY & PASTE ===` — `copyRichText()` (⌃⌘C) writes text/html + the
   Markdown; `flashStatus()` shows a message in the word-count spot.
 - **Tests:** `tests/convert.html` runs the app in an iframe and tests the converter, copy and paste.
   Serve the folder, then run it headless:

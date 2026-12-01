@@ -1549,7 +1549,7 @@
 
     <!-- KEYBOARD SHORTCUTS REMINDER -->
     <div class="shortcuts-hint">
-        ⌘K Ideas · ⌃⌃ Projects · ⌘\ History · ⌘P Prompt · ⌘B Background · ⌘E Export · ⌘⇧C Copy for Substack · ⌘/ Sound · ⌘S Save · ⌘F Find · ⌃⌘F Fullscreen
+        ⌘K Ideas · ⌃⌃ Projects · ⌘\ History · ⌘P Prompt · ⌘B Background · ⌘E Export · ⌃⌘C Copy for Substack · ⌘/ Sound · ⌘S Save · ⌘F Find · ⌃⌘F Fullscreen
     </div>
 
     <!-- PHOTO CREDIT -->
@@ -2527,7 +2527,7 @@
         // markdownToHtml walks the same Lezer tree the editor uses (GFM, indented code off),
         // so what the editor shows is what converts. Paragraph rule (Drew, 2026-11-30): blank
         // lines separate paragraphs, a single line break becomes <br>, leading Tabs/spaces
-        // are dropped. All user text is escaped. Used by ⌘⇧C, paste and ⌘E HTML export.
+        // are dropped. All user text is escaped. Used by ⌃⌘C, paste and ⌘E HTML export.
 
         let markdownParser = null;
 
@@ -2558,7 +2558,11 @@
             'QuoteMark', 'ListMark', 'CodeInfo', 'LinkTitle', 'LinkLabel']);
 
         // md -> { html, warnings }. Blocks joined with '\n'; no wrapper.
-        function markdownToHtml(md) {
+        // opts.footnotes === 'substack' writes Substack's own footnote markup (as in a
+        // published post), so pasting into its editor makes native footnotes. Otherwise
+        // notes are <sup> links and a "Notes" list, which work in a standalone page.
+        function markdownToHtml(md, opts) {
+            const substackNotes = !!(opts && opts.footnotes === 'substack');
             const parser = getMarkdownParser();
             const warnings = [];
             if (!parser) throw new Error('markdownToHtml needs CodeMirror');
@@ -2603,9 +2607,16 @@
                     if (rf < pos || rt > to) return;
                     emitText(ctx, src.slice(pos, rf));
                     const n = fn.numbers.get(r.label);
-                    const id = seenRefs.has(r.label) ? '' : ' id="fnref-' + n + '"';
+                    const first = !seenRefs.has(r.label);
                     seenRefs.add(r.label);
-                    ctx.out += '<sup><a href="#fn-' + n + '"' + id + '>' + n + '</a></sup>';
+                    if (substackNotes) {
+                        ctx.out += '<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM"' +
+                            (first ? ' id="footnote-anchor-' + n + '"' : '') +
+                            ' href="#footnote-' + n + '" target="_self">' + n + '</a>';
+                    } else {
+                        ctx.out += '<sup><a href="#fn-' + n + '"' + (first ? ' id="fnref-' + n + '"' : '') +
+                            '>' + n + '</a></sup>';
+                    }
                     ctx.lineStart = false;
                     pos = rt;
                 });
@@ -2811,9 +2822,17 @@
                 const labels = Array.from(fn.numbers.keys());   // in order of first reference
                 const items = labels.map(function(label) {
                     const def = fn.defs.get(label);
-                    return '<li id="fn-' + fn.numbers.get(label) + '">' + (def ? noteHtml(def) : '') + '</li>';
+                    const n = fn.numbers.get(label);
+                    const text = def ? noteHtml(def) : '';
+                    if (substackNotes) {
+                        return '<div class="footnote" data-component-name="FootnoteToDOM"><a id="footnote-' + n +
+                            '" href="#footnote-anchor-' + n + '" class="footnote-number" contenteditable="false"' +
+                            ' target="_self">' + n + '</a><div class="footnote-content"><p>' + text + '</p></div></div>';
+                    }
+                    return '<li id="fn-' + n + '">' + text + '</li>';
                 });
-                blocks.push('<h3>Notes</h3>', '<ol>' + items.join('') + '</ol>');
+                if (substackNotes) blocks.push.apply(blocks, items);
+                else blocks.push('<h3>Notes</h3>', '<ol>' + items.join('') + '</ol>');
             }
             const orphan = fn.defList.some(function(d) {
                 return !fn.numbers.has(d.label) && md.slice(d.markerTo, d.lineTo).trim();
@@ -3059,7 +3078,7 @@
         }
 
         // === COPY & PASTE ===
-        // ⌘⇧C (or Export → Copy for Substack) puts the document on the clipboard as rich
+        // ⌃⌘C (or Export → Copy for Substack) puts the document on the clipboard as rich
         // text plus the Markdown. Nothing here talks to Substack: Drew pastes it himself.
 
         // The selection, plus the note lines (from fullText) for references it doesn't define.
@@ -3227,7 +3246,7 @@
                     flashStatus('Copied as plain text');
                 }, failed);
             }
-            const out = markdownToHtml(text);
+            const out = markdownToHtml(text, { footnotes: 'substack' });
             const item = new ClipboardItem({
                 'text/html': new Blob([out.html], { type: 'text/html' }),
                 'text/plain': new Blob([text], { type: 'text/plain' })
@@ -3500,8 +3519,9 @@ async function init() {
                     }
                 }
 
-                // ⌘⇧C copies as rich text for Substack (endnotes included)
-                if (mod && e.shiftKey && !e.altKey && e.code === 'KeyC') {
+                // ⌃⌘C copies as rich text for Substack (endnotes included). Not ⌘⇧C:
+                // clipboard managers (Maccy) and Safari's element picker use it.
+                if (e.metaKey && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC') {
                     e.preventDefault();
                     copyRichText();
                 }

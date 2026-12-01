@@ -183,13 +183,46 @@ test('withReferencedNotes', function() {
     eq(w.withReferencedNotes('Two[^b].', 'One[^a]. Two[^b].\n\n[^a]: NA.\n[^b]: NB.'), 'Two[^b].\n\n[^b]: NB.');
 });
 
+// Substack's own footnote markup (copied from a published post), so a paste into the
+// Substack editor makes native footnotes instead of links back to this page.
+function ssAnchor(n, first) {
+    return '<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM"' +
+        (first === false ? '' : ' id="footnote-anchor-' + n + '"') +
+        ' href="#footnote-' + n + '" target="_self">' + n + '</a>';
+}
+function ssNote(n, html) {
+    return '<div class="footnote" data-component-name="FootnoteToDOM"><a id="footnote-' + n +
+        '" href="#footnote-anchor-' + n + '" class="footnote-number" contenteditable="false" target="_self">' + n +
+        '</a><div class="footnote-content"><p>' + html + '</p></div></div>';
+}
+
+test('substack footnotes: references and notes', function() {
+    const out = w.markdownToHtml('B[^b] A[^a] again[^b].\n\n[^a]: Note *A*.\n[^b]: Note B.', { footnotes: 'substack' });
+    eq(out.html, '<p>B' + ssAnchor(1) + ' A' + ssAnchor(2) + ' again' + ssAnchor(1, false) + '.</p>\n' +
+        ssNote(1, 'Note B.') + '\n' + ssNote(2, 'Note <em>A</em>.'));
+});
+
+test('substack footnotes: missing note is empty', function() {
+    eq(w.markdownToHtml('Ref[^x].', { footnotes: 'substack' }).html,
+        '<p>Ref' + ssAnchor(1) + '.</p>\n' + ssNote(1, ''));
+});
+
+test('substack footnotes round trip', function() {
+    const md = 'One[^1] and two[^2].\n\n[^1]: First *note*.\n[^2]: Second.';
+    eq(w.htmlToMarkdown(w.markdownToHtml(md, { footnotes: 'substack' }).html), md);
+});
+
+test('html export keeps the Notes list', function() {
+    eq(w.buildExportHtml('A[^1].\n\n[^1]: N.', 't').indexOf('<h3>Notes</h3>') >= 0, true);
+});
+
 test('copy whole document', async function() {
     const writes = stubClipboard();
     w.setEditorText('A[^1].\n\n[^1]: N.');
     await w.copyRichText();
     eq(writes.length, 1);
     eq(writes[0].types, ['text/html', 'text/plain']);
-    eq(writes[0].html, w.markdownToHtml('A[^1].\n\n[^1]: N.').html);
+    eq(writes[0].html, '<p>A' + ssAnchor(1) + '.</p>\n' + ssNote(1, 'N.'));
     eq(writes[0].plain, 'A[^1].\n\n[^1]: N.');
     eq(statusText(), 'Copied for Substack');
 });
@@ -203,12 +236,22 @@ test('copy selection with its notes', async function() {
     eq(writes[0].plain, 'Two[^b].\n\n[^b]: NB.');
 });
 
-test('⌘⇧C shortcut', async function() {
+test('⌃⌘C shortcut', async function() {
     const writes = stubClipboard();
     w.setEditorText('Some text.');
-    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'C', code: 'KeyC', metaKey: true, shiftKey: true, bubbles: true }));
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'c', code: 'KeyC', metaKey: true, ctrlKey: true, bubbles: true }));
     await sleep(100);
     eq(writes.length, 1);
+});
+
+test('⌘⇧C is left alone (Maccy, Safari inspector)', async function() {
+    const writes = stubClipboard();
+    w.setEditorText('Some text.');
+    const ev = new w.KeyboardEvent('keydown', { key: 'C', code: 'KeyC', metaKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    w.document.dispatchEvent(ev);
+    await sleep(100);
+    eq(writes.length, 0);
+    eq(ev.defaultPrevented, false);
 });
 
 test('nothing to copy', async function() {
