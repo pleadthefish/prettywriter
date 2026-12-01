@@ -2557,12 +2557,20 @@
         const INLINE_SKIP = new Set(['EmphasisMark', 'CodeMark', 'StrikethroughMark', 'LinkMark', 'HeaderMark',
             'QuoteMark', 'ListMark', 'CodeInfo', 'LinkTitle', 'LinkLabel']);
 
+        const SUPERSCRIPT_DIGITS = '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079';
+
+        // 12 -> '¹²'
+        function superscriptNumber(n) {
+            return String(n).split('').map(function(d) { return SUPERSCRIPT_DIGITS[+d]; }).join('');
+        }
+
         // md -> { html, warnings }. Blocks joined with '\n'; no wrapper.
-        // opts.footnotes === 'substack' writes Substack's own footnote markup (as in a
-        // published post), so pasting into its editor makes native footnotes. Otherwise
-        // notes are <sup> links and a "Notes" list, which work in a standalone page.
+        // Endnotes are <sup> links and a "Notes" list, which work in a standalone page.
+        // opts.footnotes === 'static' (Copy for Substack) writes references as Unicode
+        // superscript numbers with no links, over the same "Notes" list. Substack's editor
+        // makes no native footnotes from pasted HTML, not even from its own copy.
         function markdownToHtml(md, opts) {
-            const substackNotes = !!(opts && opts.footnotes === 'substack');
+            const staticNotes = !!(opts && opts.footnotes === 'static');
             const parser = getMarkdownParser();
             const warnings = [];
             if (!parser) throw new Error('markdownToHtml needs CodeMirror');
@@ -2609,10 +2617,8 @@
                     const n = fn.numbers.get(r.label);
                     const first = !seenRefs.has(r.label);
                     seenRefs.add(r.label);
-                    if (substackNotes) {
-                        ctx.out += '<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM"' +
-                            (first ? ' id="footnote-anchor-' + n + '"' : '') +
-                            ' href="#footnote-' + n + '" target="_self">' + n + '</a>';
+                    if (staticNotes) {
+                        ctx.out += superscriptNumber(n);
                     } else {
                         ctx.out += '<sup><a href="#fn-' + n + '"' + (first ? ' id="fnref-' + n + '"' : '') +
                             '>' + n + '</a></sup>';
@@ -2824,15 +2830,9 @@
                     const def = fn.defs.get(label);
                     const n = fn.numbers.get(label);
                     const text = def ? noteHtml(def) : '';
-                    if (substackNotes) {
-                        return '<div class="footnote" data-component-name="FootnoteToDOM"><a id="footnote-' + n +
-                            '" href="#footnote-anchor-' + n + '" class="footnote-number" contenteditable="false"' +
-                            ' target="_self">' + n + '</a><div class="footnote-content"><p>' + text + '</p></div></div>';
-                    }
-                    return '<li id="fn-' + n + '">' + text + '</li>';
+                    return (staticNotes ? '<li>' : '<li id="fn-' + n + '">') + text + '</li>';
                 });
-                if (substackNotes) blocks.push.apply(blocks, items);
-                else blocks.push('<h3>Notes</h3>', '<ol>' + items.join('') + '</ol>');
+                blocks.push('<h3>Notes</h3>', '<ol>' + items.join('') + '</ol>');
             }
             const orphan = fn.defList.some(function(d) {
                 return !fn.numbers.has(d.label) && md.slice(d.markerTo, d.lineTo).trim();
@@ -3246,7 +3246,7 @@
                     flashStatus('Copied as plain text');
                 }, failed);
             }
-            const out = markdownToHtml(text, { footnotes: 'substack' });
+            const out = markdownToHtml(text, { footnotes: 'static' });
             const item = new ClipboardItem({
                 'text/html': new Blob([out.html], { type: 'text/html' }),
                 'text/plain': new Blob([text], { type: 'text/plain' })

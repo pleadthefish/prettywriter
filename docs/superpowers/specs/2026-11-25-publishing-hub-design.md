@@ -203,6 +203,13 @@ merging to `main`.
   from MIT-licensed sources: `python-substack` (ma2za) and `substack-mcp`
   (conorbronsdon). **Verify** whether the draft body must be Substack's JSON document
   format or whether HTML is accepted, and how native footnotes are represented.
+  - **Found in Phase A (Drew, 2026-11-30):** pasting HTML never makes native footnotes.
+    Substack's own editor copy (`a.footnote-anchor` + `div.footnote`, captured in the
+    `substack editor` paste fixture) pastes back into a fresh draft as a plain link and
+    paragraphs. The editor is TipTap with `footnoteAnchor` / `footnote` nodes. So native
+    footnotes need the draft body (likely Substack's JSON document format) or the editor's
+    own `insertFootnote()` command; Phase A's ⌃⌘C copies them as static ¹ ² numbers plus a
+    Notes list.
 - **Login:** the Substack session cookie, stored in Keychain. Start with the simplest
   version (Drew pastes the cookie); a login window inside Tauri can come later. Handle
   expiry clearly with a status and a re-login prompt. Never fail silently.

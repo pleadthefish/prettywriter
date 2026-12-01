@@ -129,8 +129,8 @@ FIXTURES.forEach(function(f) {
     });
 });
 
-// Rich content as browsers put it on the clipboard. The Substack shape is a best guess,
-// checked against a real Substack copy in Task 6.
+// Rich content as browsers put it on the clipboard. 'substack editor' is a real copy
+// from a Substack draft (2026-11-30).
 const PASTE_FIXTURES = [
     { name: 'google docs', md: '**Bold** and *italic*',
       html: '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><p dir="ltr"><span style="font-weight:700;">Bold</span><span> and </span><span style="font-style:italic;">italic</span></p></b>' },
@@ -138,6 +138,8 @@ const PASTE_FIXTURES = [
       html: '<style>p{}</style><script>alert(1)</script><div><p>Hello <a href="https://a.com">there</a></p></div>' },
     { name: 'substack footnotes', md: 'Claim[^1].\n\n[^1]: Source.',
       html: '<p>Claim<a class="footnote-anchor" id="footnote-anchor-1" href="#footnote-1">1</a>.</p><div class="footnote"><a class="footnote-number" href="#footnote-anchor-1">1</a><div class="footnote-content"><p>Source.</p></div></div>' },
+    { name: 'substack editor', md: 'Meta[^1] said **no**.\n\n[^1]: A note.',
+      html: '<meta charset=\'utf-8\'><p data-pm-slice="1 2 []">Meta<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM" id="footnote-anchor-1" href="#footnote-1" target="_self">1</a> said <strong>no</strong>.</p><p></p><div class="footnote" data-component-name="FootnoteToDOM"><a id="footnote-1" href="#footnote-anchor-1" class="footnote-number" contenteditable="false" target="_self">1</a><div class="footnote-content"><p>A note.</p></div></div>' },
     { name: 'whitespace', md: 'a b', html: '<p>a\n   b</p>' },
     { name: 'markdown-looking text', md: '\\# not heading\n\n\\*stars\\*', html: '<p># not heading</p><p>*stars*</p>' },
     { name: 'br', md: 'a\nb', html: '<p>a<br>b</p>' },
@@ -183,33 +185,29 @@ test('withReferencedNotes', function() {
     eq(w.withReferencedNotes('Two[^b].', 'One[^a]. Two[^b].\n\n[^a]: NA.\n[^b]: NB.'), 'Two[^b].\n\n[^b]: NB.');
 });
 
-// Substack's own footnote markup (copied from a published post), so a paste into the
-// Substack editor makes native footnotes instead of links back to this page.
-function ssAnchor(n, first) {
-    return '<a class="footnote-anchor" data-component-name="FootnoteAnchorToDOM"' +
-        (first === false ? '' : ' id="footnote-anchor-' + n + '"') +
-        ' href="#footnote-' + n + '" target="_self">' + n + '</a>';
-}
-function ssNote(n, html) {
-    return '<div class="footnote" data-component-name="FootnoteToDOM"><a id="footnote-' + n +
-        '" href="#footnote-anchor-' + n + '" class="footnote-number" contenteditable="false" target="_self">' + n +
-        '</a><div class="footnote-content"><p>' + html + '</p></div></div>';
-}
-
-test('substack footnotes: references and notes', function() {
-    const out = w.markdownToHtml('B[^b] A[^a] again[^b].\n\n[^a]: Note *A*.\n[^b]: Note B.', { footnotes: 'substack' });
-    eq(out.html, '<p>B' + ssAnchor(1) + ' A' + ssAnchor(2) + ' again' + ssAnchor(1, false) + '.</p>\n' +
-        ssNote(1, 'Note B.') + '\n' + ssNote(2, 'Note <em>A</em>.'));
+// Copy for Substack writes endnotes as static text: Unicode superscript numbers (no
+// links, which Substack would point back at this page) and a "Notes" list. Substack's
+// editor makes no native footnotes from pasted HTML, not even from its own copy (Drew's
+// test, 2026-11-30), so native footnotes wait for the Substack sync.
+test('static footnotes: references and notes', function() {
+    const out = w.markdownToHtml('B[^b] A[^a] again[^b].\n\n[^a]: Note *A*.\n[^b]: Note B.', { footnotes: 'static' });
+    eq(out.html, '<p>B\u00b9 A\u00b2 again\u00b9.</p>\n<h3>Notes</h3>\n<ol><li>Note B.</li><li>Note <em>A</em>.</li></ol>');
 });
 
-test('substack footnotes: missing note is empty', function() {
-    eq(w.markdownToHtml('Ref[^x].', { footnotes: 'substack' }).html,
-        '<p>Ref' + ssAnchor(1) + '.</p>\n' + ssNote(1, ''));
+test('static footnotes: missing note is empty', function() {
+    eq(w.markdownToHtml('Ref[^x].', { footnotes: 'static' }).html,
+        '<p>Ref\u00b9.</p>\n<h3>Notes</h3>\n<ol><li></li></ol>');
 });
 
-test('substack footnotes round trip', function() {
-    const md = 'One[^1] and two[^2].\n\n[^1]: First *note*.\n[^2]: Second.';
-    eq(w.htmlToMarkdown(w.markdownToHtml(md, { footnotes: 'substack' }).html), md);
+test('static footnotes: two-digit numbers', function() {
+    let md = '';
+    for (let i = 1; i <= 10; i++) md += 'R' + i + '[^' + i + '] ';
+    eq(w.markdownToHtml(md.trim(), { footnotes: 'static' }).html.indexOf('R10\u00b9\u2070</p>') >= 0, true);
+});
+
+test('static footnotes: no links', function() {
+    const html = w.markdownToHtml('One[^1] and two[^2].\n\n[^1]: First.\n[^2]: Second.', { footnotes: 'static' }).html;
+    eq(html.indexOf('<a') < 0 && html.indexOf('<sup') < 0, true);
 });
 
 test('html export keeps the Notes list', function() {
@@ -222,7 +220,7 @@ test('copy whole document', async function() {
     await w.copyRichText();
     eq(writes.length, 1);
     eq(writes[0].types, ['text/html', 'text/plain']);
-    eq(writes[0].html, '<p>A' + ssAnchor(1) + '.</p>\n' + ssNote(1, 'N.'));
+    eq(writes[0].html, '<p>A\u00b9.</p>\n<h3>Notes</h3>\n<ol><li>N.</li></ol>');
     eq(writes[0].plain, 'A[^1].\n\n[^1]: N.');
     eq(statusText(), 'Copied for Substack');
 });
