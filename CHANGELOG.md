@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 — Fix: dragging a folder into its own subfolder lost it
+
+- **Dropping a folder onto a folder inside it no longer deletes it.** Before, the
+  folder and everything in it (subfolders, documents and their ideas) vanished
+  from the Projects list and from storage. Now that drop is simply ignored.
+
 ## 2026-11-30 — Copy for Substack (⌃⌘C), rich paste, and plain paste (⌘⇧V)
 
 - **⌃⌘C copies for Substack.** The document (or just the selection) goes on the

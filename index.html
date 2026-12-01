@@ -4437,7 +4437,14 @@ async function init() {
             if (!draggedItem || !targetItem || draggedItem.id === targetId) {
                 return;
             }
-            
+
+            // A folder can't go inside its own subfolder: it would be cut off
+            // from the tree and lost on the next save.
+            if (draggedItem.type === 'folder' && findProjectById(draggedItem.children || [], targetId)) {
+                draggedItem = null;
+                return;
+            }
+
             removeItemFromProjects(draggedItem.id);
             
             if (targetItem.type === 'folder') {

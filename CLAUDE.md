@@ -98,7 +98,8 @@ Key areas in the script, by feature:
   `DOMParser` document (Google Docs styles, Substack and `#fn` footnotes). Needs CodeMirror loaded.
 - **Copy & paste:** `// === COPY & PASTE ===` — `copyRichText()` (⌃⌘C) writes text/html + the
   Markdown; `flashStatus()` shows a message in the word-count spot.
-- **Tests:** `tests/convert.html` runs the app in an iframe and tests the converter, copy and paste.
+- **Tests:** `tests/convert.html` runs the app in an iframe and tests the converter, copy and paste,
+  plus the projects tree (`// === PROJECTS TREE ===` in `tests/convert-tests.js`).
   Serve the folder, then run it headless:
   `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=30000 --dump-dom http://localhost:8000/tests/convert.html`
   (look for `DONE n passed, 0 failed`).

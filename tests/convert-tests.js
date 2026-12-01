@@ -408,4 +408,30 @@ test('paste: data images are dropped', function() {
     eq(w.htmlToMarkdown('<p>a<img src="data:image/png;base64,AAAA" alt="x">b</p>'), 'ab');
 });
 
+// === PROJECTS TREE ===
+
+test('dropping a folder into its own subfolder keeps everything', function() {
+    const savedTree = w.eval('JSON.stringify(projects)');
+    const savedStore = localStorage.getItem('projects');
+    try {
+        w.eval("projects.push({ id: 9001, name: 'Essays', type: 'folder', expanded: true, created: 0, children: [" +
+            "{ id: 9002, name: 'Drafts', type: 'folder', expanded: true, created: 0, children: [" +
+            "{ id: 9003, name: 'Piece', type: 'project', text: 'Keep me', ideas: [], created: 0 }," +
+            "{ id: 9004, name: 'Old', type: 'folder', expanded: true, created: 0, children: [] }] }] })");
+        w.saveProjects();
+        w.eval('draggedItem = findProjectById(projects, 9001)');
+        w.handleDrop({ preventDefault: function() {}, stopPropagation: function() {},
+            currentTarget: { dataset: { id: '9004' } } });
+        const stored = JSON.parse(localStorage.getItem('projects'));
+        eq(w.findProjectById(stored, 9003) && w.findProjectById(stored, 9003).text, 'Keep me');
+        eq(w.findProjectById(w.eval('projects'), 9003) && w.findProjectById(w.eval('projects'), 9003).text, 'Keep me');
+        eq(w.findParentOfItem(w.eval('projects'), 9001), null);
+    } finally {
+        w.eval('projects = ' + savedTree + '; draggedItem = null;');
+        if (savedStore === null) localStorage.removeItem('projects');
+        else localStorage.setItem('projects', savedStore);
+        w.renderProjects();
+    }
+});
+
 window.addEventListener('load', run);
