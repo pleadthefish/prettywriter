@@ -95,7 +95,8 @@ is stale; the up-to-date one is on `v2-tauri`.
    Never merge it into `main` until GitHub Pages is reconfigured (it moves the app into `app/`).
 3. **Wave B2 (DiskAdapter)** over `/Users/dp/prettywritings`: an unreadable file locks only
    that document; warn if a folder in iCloud is chosen.
-4. **Backup for `/Users/dp/prettywritings`:** a private GitHub remote? [Drew]
+4. **Backups of `/Users/dp/prettywritings` are manual** until the app commits and pushes
+   itself (Phase 1 ledger). Decide when B2 lands: auto-commit on save, or on a timer?
 5. **Toward Substack draft push (Phase 2a):** Wave A → B2 → P (Rust-side HTTP, Keychain) →
    2a. Write a task plan per wave when it starts (`superpowers:writing-plans`), as for Wave M.
    B2 checklist from the review: call-order queue, `onCloseRequested` flush, visible write
@@ -121,7 +122,6 @@ is stale; the up-to-date one is on `v2-tauri`.
   - **Site publish workflow:** publishing from PrettyWriter is the leading option; not
     settled.
 - Does ⌃⌘F behave well in the Dock app, or does macOS take it? [?]
-- **Backup remote** for `/Users/dp/prettywritings` (private GitHub?). Not decided.
 - **Obsidian access** to the docs (mirror into the vault, or symlink): explore later (Drew).
 - **Fix v1's overwrite of unreadable data on `main`?** Offered 2026-12-02, not answered.
 - **Native Substack footnotes before Phase 2a?** A bookmarklet run in the Substack editor
@@ -135,6 +135,8 @@ is stale; the up-to-date one is on `v2-tauri`.
   Obsidian vault (which is in iCloud; Desktop and Documents sync to iCloud too). iCloud
   evicts files to placeholders, makes conflict copies and corrupts git repos. The Phase 1
   ledger repo is this folder. Obsidian access is deferred.
+- **Backup (2026-12-02, Drew):** `/Users/dp/prettywritings` is a git repo (`main`) pushed
+  to the private `github.com/pleadthefish/prettywritings`. First commit: README + `.gitignore`.
 - **Priority (2026-12-02, Drew):** Mac app → disk storage → Substack draft sync.
 - **Unreadable saved projects (2026-12-02, Drew):** option 2, lock the editor for the
   session rather than let typing that can't be saved be lost.

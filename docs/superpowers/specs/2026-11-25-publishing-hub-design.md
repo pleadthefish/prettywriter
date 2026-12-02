@@ -210,8 +210,8 @@ merging to `main`.
 - **Merging:** either `git merge-file`, which works on three plain files without a repo,
   or a JS diff3 library. Pick one.
 - **Repo:** the docs folder itself, `/Users/dp/prettywritings` (2026-12-02), so there is
-  no nested-repo question. **Open:** whether it gets a private GitHub remote as an
-  off-machine backup.
+  no nested-repo question. Its remote is the private `pleadthefish/prettywritings`
+  (created 2026-12-02), the off-machine backup.
 
 ### Phase 2a: Substack push (drafts only)
 
