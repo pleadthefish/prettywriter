@@ -1,6 +1,6 @@
 # Status: PrettyWriter
 
-*Updated 2026-11-30 · Branch: `main` · Tag: `v1.0` · doc edits uncommitted*
+*Updated 2026-12-02 · Branch: `main` (pushed, live on GitHub Pages) + `v2-tauri` (`0724b9f`, committed, not pushed) · Tag: `v1.0`*
 
 ## Pick up here
 Run `/pickup [goal]`. To run the project: `python3 -m http.server 8000`, then open http://localhost:8000.
@@ -8,12 +8,58 @@ Full background for a fresh assistant: `docs/PROJECT-BRIEF.md`. Publishing plan:
 `docs/superpowers/specs/2026-11-25-publishing-hub-design.md`.
 
 ## Where we are
-The endnotes drafting side is complete: notes now manage themselves, and the Ideas panel shows them.
-Shortcuts were reworked for fullscreen use, and Find (⌘F) was added. All of it is on `main` and live.
-Next big piece: publishing (Phase A of the publishing hub spec), now unblocked.
+**Publishing Phase A is done, merged and live** (2026-11-30): Markdown ↔ HTML conversion,
+⌃⌘C Copy for Substack, rich paste → Markdown, ⌘⇧V plain paste, cleaner ⌘E HTML export.
+Drew checked it in Safari. The next publishing phases (2a Substack draft sync and on)
+need the v2 Tauri app first (spec Phase 0).
+
+**v2 Wave M is done** (2026-11-30): `v2-tauri` was rebuilt on current `main`. Waves 0, C, B1
+and M are complete; next are Wave A (Tauri shell, needs Rust) and B2 (DiskAdapter, needs the
+vault folder decision). Drew's goal: **Substack draft push (spec Phase 2a)**.
+
+**The `v2-tauri` work lives in a worktree:** `.claude/worktrees/v2-tauri` (excluded via
+`.git/info/exclude`). The old branch is kept as `v2-tauri-old`. `main`'s copy of the v2 plan
+is stale; the up-to-date one is on `v2-tauri`.
 
 ## Latest work
-1. **Self-managing endnotes** (2026-11-25, `efc5a1b`). Typing `[^label]` by hand adds
+1. **v2 Wave M: `v2-tauri` rebuilt on `main`** (2026-11-30, `e83e766..69e4301` on `v2-tauri`).
+   Plan: `docs/superpowers/plans/2026-11-30-v2-wave-m.md` (on the branch). Built by subagents, one
+   task each, with a review per task and a whole-branch review.
+   - **Layout:** the web app moved into `app/`; `app/pw-format.js` (codec) cherry-picked from
+     `854f07b`.
+   - **Storage seam:** every save goes through `storage` (`// === STORAGE ===`, ends at
+     `// === STARTUP ===`). Same localStorage keys and formats; `ideasListMode` joined the
+     settings keys.
+   - **Autosave:** debounced 1 s, **at least every 5 s while typing** (`PROJECT_SAVE_MAX_WAIT`).
+     The review caught that the plain debounce never wrote during nonstop typing, unlike v1.
+     Flushes on ⌘S, project switch, `beforeunload`, `pagehide` and hide.
+   - **Unreadable saved projects:** the app goes read-only for tree writes and shows a
+     warning, so ⌘N and Save As can no longer overwrite them (v1 did).
+   - **Contract written down** for the DiskAdapter in the v2 plan, CLAUDE.md and the STORAGE
+     comment: `projectsError`, apply ops in call order, await a flush in Tauri's
+     `onCloseRequested`, read `expanded` from the tree, show write errors, never write id 1.
+   - **Tests:** `tests/storage.html`, 14 passing (restores the origin's localStorage after a
+     run); convert 90, codec 28 (`node --test tests/pw-format.test.js`).
+2. **Fix: folder dropped into its own subfolder was deleted** (2026-11-30, `4d1fb76` on `main`,
+   pushed; cherry-picked to `v2-tauri` as `0724b9f`). `handleDrop()` cut the folder and its
+   whole contents out of the tree, then saved. Such drops are now ignored. Found by the Wave M
+   final review. Test in `tests/convert-tests.js` (`// === PROJECTS TREE ===`).
+3. **Publishing Phase A** (2026-11-30, merged in `6744fa3`). Plan:
+   `docs/superpowers/plans/2026-11-30-publishing-phase-a.md`.
+   - **Converters:** `markdownToHtml` walks the editor's own Lezer tree (endnotes from
+     `scanFootnotes()`); `htmlToMarkdown` walks a `DOMParser` document (Google Docs,
+     Substack and `#fn` footnotes). Section `// === CONVERT (Markdown <-> HTML) ===`.
+   - **⌃⌘C / Export option 4:** copies text/html + Markdown. Endnotes are **static**
+     Unicode superscripts (¹ ²) and a "Notes" list (`footnotes: 'static'`); ⌘E HTML keeps
+     `<sup>` links.
+   - **Paste:** rich pastes become Markdown, pasted notes are relabelled to avoid clashes;
+     ⌘⇧V pastes plain text (works in Safari, no Paste bubble).
+   - **Tests:** `tests/convert.html` + `tests/convert-tests.js`, 89 passing headless. Includes
+     a real clipboard capture from Substack's editor as a paste fixture.
+   - **Found:** Substack's editor (TipTap) makes no native footnotes from pasted HTML, not
+     even from its own copy. Two attempts (`<sup>` links, then Substack's
+     `a.footnote-anchor` markup) pasted as links to localhost. Recorded in the spec, Phase 2a.
+4. **Self-managing endnotes** (2026-11-25, `efc5a1b`). Typing `[^label]` by hand adds
    its note line, the same as ⌘⇧6.
    - **Notes section:** created at the end of the document with the first reference,
      under an editor-drawn "Notes" divider (CSS `::before` on `.cm-md-fn-first`). The
@@ -28,59 +74,77 @@ Next big piece: publishing (Phase A of the publishing hub spec), now unblocked.
    - **Opening a document never changes it.** The sync runs only on edits.
 
    Design: `docs/superpowers/specs/2026-11-25-endnotes-auto-notes-design.md`.
-2. **Endnotes view in the Ideas panel** (2026-11-25, `efc5a1b`). A subagent built it in a
+5. **Endnotes view in the Ideas panel** (2026-11-25, `efc5a1b`). A subagent built it in a
    worktree, and it was merged as a patch. The lower list toggles **Recent Ideas · Endnotes**.
    - **Contents:** the current document's notes in order; click one to jump to it.
    - **Choice remembered** in `localStorage` under `ideasListMode`.
    - **Layout:** pixel-identical to before. Code: `// === ENDNOTES PANEL ===`.
-3. **Find (⌘F)** (2026-11-25, `efc5a1b`). `@codemirror/search@6.7.2` from esm.sh, as a top
-   panel restyled to match the app (CSS `/* FIND */`).
-   - **Searches the whole document,** which the browser's find can't: CodeMirror draws
-     only the lines near the screen.
-   - **Keys:** ⌘F toggles it open and closed, ⌘G / ⌘⇧G go to next / previous, and Esc
-     closes it. ⌘F also opens it when the cursor isn't in the editor.
-4. **Shortcut changes** (2026-11-25, `efc5a1b`). Projects panel: Esc Esc → **⌃⌃** (double-tap
-   Control, clean taps only). Fullscreen: ⌘F → **⌃⌘F**.
-5. **Publishing hub spec filed** (2026-11-25, `d3f7964`). Planned in Claude Desktop and
-   reconciled with the repo. Nothing built.
 
 ## Next steps
-1. **Drew tests in the Safari Dock app.** Everything was tested only in headless Chrome.
-   Check:
-   - ⌃⌃ in fullscreen;
-   - ⌃⌘F, which macOS may take for native window full screen;
-   - typing `[^1]`;
-   - the Endnotes toggle;
-   - ⌘F Find.
-
+1. **Decide: unreadable saved projects** (see Open questions). Drew asked for the
+   explanation on 2026-12-02.
+2. **Push `v2-tauri` to origin?** [Drew] It has never been pushed; pushing only backs it up.
+   Never merge it into `main` until GitHub Pages is reconfigured (it moves the app into `app/`).
+3. **Install Rust** (`rustup`, plus the Xcode Command Line Tools) for Wave A, the Tauri shell.
+4. **Decide the vault docs folder** (see Open questions). It blocks Wave B2 (DiskAdapter) and
+   the Phase 1 ledger.
+5. **Toward Substack draft push (Phase 2a):** Wave A → B2 → P (Rust-side HTTP, Keychain) →
+   2a. Write a task plan per wave when it starts (`superpowers:writing-plans`), as for Wave M.
+   B2 checklist from the review: call-order queue, `onCloseRequested` flush, visible write
+   errors, honor `projectsError`, read `expanded` from the tree, a recording fake adapter to
+   test the arguments sent to `storage`.
+6. **Drew tests the 2026-11-25 changes in the Safari Dock app** [?] (not confirmed done):
+   ⌃⌃ in fullscreen; ⌃⌘F (macOS may take it); typing `[^1]`; the Endnotes toggle; ⌘F Find.
    If ⌃⌃ does nothing, check whether macOS Dictation is set to "Press Control Key Twice".
-2. **Publishing Phase A** (spec §5): `markdownToHtml` / `htmlToMarkdown` with endnotes,
-   ⌘⇧C rich copy, paste conversion (on by default, ⌘⇧V plain), and ⌘E routed through
-   the converter. **Unblocked** (2026-11-30). Test early whether Safari fires a paste
-   event for ⌘⇧V.
-3. **v2 desktop app,** when it resumes. Plan: `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`
-   (rebuilt 2026-11-30). The next wave is M, bringing `main` into `v2-tauri`; the
-   recommendation is to rebuild the branch on current `main`. The Tauri shell (Wave A)
-   needs Rust installed first.
-4. CLAUDE.md's "Current work in progress" still covers only the print shop. Add publishing
-   there.
-5. Optional cleanup:
-   - delete the merged `writing-polish` branch;
-   - remove the stray untracked `app/` folder;
-   - consider ignoring `.claude/worktrees/`.
+7. **v1 bugs found by the review, not fixed** (on `main` and `v2-tauri`):
+   - a brand-new user never gets the manual first: `initializeDefaultProject()` sets
+     `currentProjectId` before init's first-visit branch, so `hasVisited` is never written and
+     the manual opens on the *second* visit instead of their draft;
+   - clicking Save before `init()` finishes (CodeMirror can take up to 8 s) might overwrite
+     saved data [?] (not confirmed by probe);
+   - deleting a folder that holds the open document leaves typing with nowhere to save.
+8. Optional cleanup: delete `v2-tauri-old` once Drew is happy with the rebuild; delete the
+   merged local `writing-polish` branch.
 
 ## Open questions
 - **Publishing spec §9:** all answered on 2026-11-30 except these:
   - **URL pattern:** waits on the site redesign's writing section (`/writing/<slug>` is a
     placeholder). Needed only for Phase 3.
   - **Docs folder in the vault, and whether the vault is a git repo:** to be decided.
-    Needed for v2's DiskAdapter and the Phase 1 ledger.
+    Needed for v2's DiskAdapter and the Phase 1 ledger. The Obsidian vault is in iCloud
+    today, and Drew says that can change (2026-12-02). iCloud's "Optimize Mac Storage" can
+    leave files as not-yet-downloaded placeholders, which a DiskAdapter must handle.
   - **Site publish workflow:** publishing from PrettyWriter is the leading option; not
     settled.
 - Does ⌃⌘F behave well in the Dock app, or does macOS take it? [?]
+- **Unreadable saved projects:** the app now refuses to save over them but still lets you
+  type, so that session's text is lost on close. Keep that, or refuse typing too? (Raised
+  2026-11-30, Drew to decide.)
+- **Native Substack footnotes before Phase 2a?** A bookmarklet run in the Substack editor
+  could turn ¹ references into native footnotes via the editor's `insertFootnote()` (as
+  Dynomight's linked Playwright script does), but it relies on Substack internals. Offered
+  2026-11-30; Drew chose static notes for now.
 - Print shop: where the Printful key lives, the checkout route, print-resolution files.
 
 ## Decisions
+- **Substack push before the ledger (2026-12-02, Drew):** Phase 2a comes before Phase 1,
+  against the spec's order. Push-only doesn't need the merge base; guard against
+  overwriting Substack-side edits by checking the draft's update time against
+  `substack_synced_at` and stopping if it changed.
+- **Wave M (2026-11-30):** rebuild `v2-tauri` on `main` rather than merge (the plan's
+  recommendation); built subagent-driven (Drew's choice). Old branch kept as `v2-tauri-old`.
+- **Autosave (2026-11-30, review ruling):** 1 s debounce with a 5 s maximum wait, so nonstop
+  typing is still saved regularly.
+- **Unreadable data (2026-11-30, review ruling):** go read-only for tree writes with a warning,
+  a deliberate change from v1, which overwrote them.
+- **Folder drag fix (2026-11-30):** shipped to `main` the same day (Drew approved commit and
+  push), and cherry-picked to `v2-tauri`.
+- **Substack endnotes (2026-11-30):** ⌃⌘C writes static superscripts (¹ ²) and a Notes
+  list, with no links. Pasted HTML can't make native Substack footnotes (Drew's test:
+  Substack's own copy pasted into a fresh draft loses them). Native footnotes wait for
+  Phase 2a. Drew: "looks right in Substack".
+- **Copy shortcut (2026-11-30):** ⌃⌘C, not ⌘⇧C, which Maccy and Safari's element picker
+  take. Sits next to ⌃⌘F.
 - **Principles (2026-11-30):** §2 wording approved. `docs/PROJECT-BRIEF.md` now says
   "Composing first" and rules out publishing on Substack. README and the manual change
   when the features ship.
