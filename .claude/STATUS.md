@@ -1,6 +1,6 @@
 # Status: PrettyWriter
 
-*Updated 2026-12-02 · Branch: `main` (pushed, live on GitHub Pages) + `v2-tauri` (`0724b9f`, committed, not pushed) · Tag: `v1.0`*
+*Updated 2026-12-02 · Branch: `main` (live on GitHub Pages; this session's commits not pushed) + `v2-tauri` (committed, never pushed) · Tag: `v1.0`*
 
 ## Pick up here
 Run `/pickup [goal]`. To run the project: `python3 -m http.server 8000`, then open http://localhost:8000.
@@ -14,14 +14,22 @@ Drew checked it in Safari. The next publishing phases (2a Substack draft sync an
 need the v2 Tauri app first (spec Phase 0).
 
 **v2 Wave M is done** (2026-11-30): `v2-tauri` was rebuilt on current `main`. Waves 0, C, B1
-and M are complete; next are Wave A (Tauri shell, needs Rust) and B2 (DiskAdapter, needs the
-vault folder decision). Drew's goal: **Substack draft push (spec Phase 2a)**.
+and M are complete; next are Wave A (Tauri shell, needs Rust) and B2 (DiskAdapter, now
+unblocked: docs folder `/Users/dp/prettywritings`). **Drew's priority (2026-12-02): the Mac
+app, disk storage, and Substack draft sync (Phase 2a), in that order.** Obsidian is later.
 
 **The `v2-tauri` work lives in a worktree:** `.claude/worktrees/v2-tauri` (excluded via
 `.git/info/exclude`). The old branch is kept as `v2-tauri-old`. `main`'s copy of the v2 plan
 is stale; the up-to-date one is on `v2-tauri`.
 
 ## Latest work
+0. **2026-12-02 (this session):**
+   - **Unreadable saved projects lock the editor** (`7662f34` on `v2-tauri`, option 2):
+     read-only for the session, text still selectable and copyable, the warning stays in
+     the status line, programmatic edits dropped too. `lockEditing()`; storage tests 16.
+     `main` still has v1's behavior (overwrites unreadable data); not fixed there.
+   - **Docs folder decided:** `/Users/dp/prettywritings` (exists, empty), outside iCloud and
+     the Obsidian vault. Recorded in the v2 plan, the publishing spec and CLAUDE.md.
 1. **v2 Wave M: `v2-tauri` rebuilt on `main`** (2026-11-30, `e83e766..69e4301` on `v2-tauri`).
    Plan: `docs/superpowers/plans/2026-11-30-v2-wave-m.md` (on the branch). Built by subagents, one
    task each, with a review per task and a whole-branch review.
@@ -81,13 +89,13 @@ is stale; the up-to-date one is on `v2-tauri`.
    - **Layout:** pixel-identical to before. Code: `// === ENDNOTES PANEL ===`.
 
 ## Next steps
-1. **Decide: unreadable saved projects** (see Open questions). Drew asked for the
-   explanation on 2026-12-02.
+1. **Install Rust** (`rustup`, plus the Xcode Command Line Tools) for Wave A, the Tauri shell.
+   `rustc`/`cargo` weren't on the Mac on 2026-12-02. Then write the Wave A task plan.
 2. **Push `v2-tauri` to origin?** [Drew] It has never been pushed; pushing only backs it up.
    Never merge it into `main` until GitHub Pages is reconfigured (it moves the app into `app/`).
-3. **Install Rust** (`rustup`, plus the Xcode Command Line Tools) for Wave A, the Tauri shell.
-4. **Decide the vault docs folder** (see Open questions). It blocks Wave B2 (DiskAdapter) and
-   the Phase 1 ledger.
+3. **Wave B2 (DiskAdapter)** over `/Users/dp/prettywritings`: an unreadable file locks only
+   that document; warn if a folder in iCloud is chosen.
+4. **Backup for `/Users/dp/prettywritings`:** a private GitHub remote? [Drew]
 5. **Toward Substack draft push (Phase 2a):** Wave A → B2 → P (Rust-side HTTP, Keychain) →
    2a. Write a task plan per wave when it starts (`superpowers:writing-plans`), as for Wave M.
    B2 checklist from the review: call-order queue, `onCloseRequested` flush, visible write
@@ -110,16 +118,12 @@ is stale; the up-to-date one is on `v2-tauri`.
 - **Publishing spec §9:** all answered on 2026-11-30 except these:
   - **URL pattern:** waits on the site redesign's writing section (`/writing/<slug>` is a
     placeholder). Needed only for Phase 3.
-  - **Docs folder in the vault, and whether the vault is a git repo:** to be decided.
-    Needed for v2's DiskAdapter and the Phase 1 ledger. The Obsidian vault is in iCloud
-    today, and Drew says that can change (2026-12-02). iCloud's "Optimize Mac Storage" can
-    leave files as not-yet-downloaded placeholders, which a DiskAdapter must handle.
   - **Site publish workflow:** publishing from PrettyWriter is the leading option; not
     settled.
 - Does ⌃⌘F behave well in the Dock app, or does macOS take it? [?]
-- **Unreadable saved projects:** the app now refuses to save over them but still lets you
-  type, so that session's text is lost on close. Keep that, or refuse typing too? (Raised
-  2026-11-30, Drew to decide.)
+- **Backup remote** for `/Users/dp/prettywritings` (private GitHub?). Not decided.
+- **Obsidian access** to the docs (mirror into the vault, or symlink): explore later (Drew).
+- **Fix v1's overwrite of unreadable data on `main`?** Offered 2026-12-02, not answered.
 - **Native Substack footnotes before Phase 2a?** A bookmarklet run in the Substack editor
   could turn ¹ references into native footnotes via the editor's `insertFootnote()` (as
   Dynomight's linked Playwright script does), but it relies on Substack internals. Offered
@@ -127,6 +131,13 @@ is stale; the up-to-date one is on `v2-tauri`.
 - Print shop: where the Printful key lives, the checkout route, print-resolution files.
 
 ## Decisions
+- **Docs folder (2026-12-02, Drew):** `/Users/dp/prettywritings`, outside iCloud and the
+  Obsidian vault (which is in iCloud; Desktop and Documents sync to iCloud too). iCloud
+  evicts files to placeholders, makes conflict copies and corrupts git repos. The Phase 1
+  ledger repo is this folder. Obsidian access is deferred.
+- **Priority (2026-12-02, Drew):** Mac app → disk storage → Substack draft sync.
+- **Unreadable saved projects (2026-12-02, Drew):** option 2, lock the editor for the
+  session rather than let typing that can't be saved be lost.
 - **Substack push before the ledger (2026-12-02, Drew):** Phase 2a comes before Phase 1,
   against the spec's order. Push-only doesn't need the merge base; guard against
   overwriting Substack-side edits by checking the draft's update time against

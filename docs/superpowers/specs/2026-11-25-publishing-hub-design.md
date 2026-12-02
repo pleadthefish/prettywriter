@@ -2,8 +2,8 @@
 
 *Planned with Drew in Claude Desktop on 2026-11-24; filed in the repo 2026-11-25.
 Status: design approved in principle. Nothing built yet. Drew answered the §9 questions
-on 2026-11-30; the URL pattern waits on the site redesign and the vault folder is still
-to be decided (see §9).*
+on 2026-11-30; the URL pattern waits on the site redesign. The docs folder is
+`/Users/dp/prettywritings`, outside iCloud and the Obsidian vault (2026-12-02, see §9).*
 
 ## 0. Rules for whoever builds this
 
@@ -65,8 +65,9 @@ PrettyWriter becomes Drew's **writing composition hub**:
 - Write in PrettyWriter. Selected documents stay in **two-way sync with Substack drafts**.
 - **POSSE** (Publish on your Own Site, Syndicate Elsewhere): the Publish action puts a
   piece live on **drew-parrish.com first**. Drew then publishes the Substack copy himself.
-- Documents are plain `.md` files on disk (v2). They can live **inside the Obsidian
-  vault**, so they join his notes system without a sync step.
+- Documents are plain `.md` files on disk (v2), in their own folder,
+  `/Users/dp/prettywritings`, outside iCloud and the Obsidian vault (Drew, 2026-12-02).
+  Reading them in Obsidian is for later.
 - The web version (GitHub Pages, localStorage) keeps working. Substack sync and
   publishing are **Tauri-only**. The copy-out conversion (Phase A) works in both.
 
@@ -97,7 +98,7 @@ still no backend for the writing.
 | Canonical URL | `https://drew-parrish.com/writing/<slug>` as a placeholder | The exact pattern waits on the site redesign's writing section (Drew, 2026-11-30) |
 | Before site publishing exists | **Backfill:** a piece Drew publishes on Substack is added to the site later, with its original date and a canonical footer (Drew, 2026-11-30) | Substack publishing isn't held for the site |
 | Build order | Phase A (conversion) → v2 Tauri → ledger → Substack → site | Riskiest unknowns first; the site redesign isn't stable yet |
-| Secrets | macOS Keychain only | `.prettywriter/config.json` may sit inside the vault |
+| Secrets | macOS Keychain only | `.prettywriter/config.json` sits in the docs folder and its git repo |
 
 ## 4. Architecture
 
@@ -193,9 +194,11 @@ merging to `main`.
    Decide, and note any requirement (for example, Xcode Command Line Tools).
 4. **A `PublishAdapter` seam** next to `StorageAdapter`. Its features stay hidden
    outside Tauri.
-5. **Docs folder setup:** allow choosing a folder inside the Obsidian vault. Make sure
-   `.prettywriter/` and unknown frontmatter keys behave well in Obsidian (the codec
-   already keeps unknown keys).
+5. **Docs folder setup:** `/Users/dp/prettywritings`, outside iCloud and the Obsidian
+   vault (Drew, 2026-12-02). iCloud evicts files to placeholders, makes conflict copies
+   and corrupts git repos. Warn if a folder in iCloud is chosen. Obsidian access (a
+   one-way mirror into the vault, or a symlink) is deferred; the codec already keeps
+   unknown frontmatter keys for when it comes.
 6. **Codec:** the §6 schema round-trips through `pw-format.js`, with tests.
 
 ### Phase 1: ledger
@@ -206,8 +209,9 @@ merging to `main`.
   publish), **not on every autosave**.
 - **Merging:** either `git merge-file`, which works on three plain files without a repo,
   or a JS diff3 library. Pick one.
-- **Open question:** is Drew's vault already a git repo? If it is, choose between a
-  nested repo and a separate one. Don't create a nested repo without asking.
+- **Repo:** the docs folder itself, `/Users/dp/prettywritings` (2026-12-02), so there is
+  no nested-repo question. **Open:** whether it gets a private GitHub remote as an
+  off-machine backup.
 
 ### Phase 2a: Substack push (drafts only)
 
@@ -340,8 +344,9 @@ Separately, ⌘⇧P currently also toggles Projects (a known bug).
    creates and edits Substack drafts; final polish and publishing happen in Substack, on
    Drew's schedule. Pieces are added to the site later. Publishing to the site straight
    from PrettyWriter looks right, but the site workflow isn't settled yet.
-5. Docs folder: where in the vault? Is the vault already a git repo? **To be decided
-   (2026-11-30).** It blocks only v2's DiskAdapter and the Phase 1 ledger.
+5. ~~Docs folder: where in the vault?~~ **`/Users/dp/prettywritings`, outside iCloud and
+   the vault (Drew, 2026-12-02).** The vault is in iCloud, which doesn't suit files an app
+   writes or a git repo. Obsidian access is explored later.
 6. ~~Where should the v2 cross-reference live?~~ **Rebuild the v2 plan as its own file
    (2026-11-30).** Done: `docs/superpowers/plans/2026-11-30-v2-desktop-app.md`.
 
