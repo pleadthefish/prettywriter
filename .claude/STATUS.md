@@ -1,6 +1,6 @@
 # Status: PrettyWriter
 
-*Updated 2026-12-02 · Branch: `main` (live on GitHub Pages; this session's commits not pushed) + `v2-tauri` (committed, never pushed) · Tag: `v1.0`*
+*Updated 2026-12-02 · Branch: `main` (`cb20f43`, pushed, live on GitHub Pages) + `v2-tauri` (`41a3f97`, committed, never pushed) · Tag: `v1.0`*
 
 ## Pick up here
 Run `/pickup [goal]`. To run the project: `python3 -m http.server 8000`, then open http://localhost:8000.
@@ -15,7 +15,8 @@ need the v2 Tauri app first (spec Phase 0).
 
 **v2 Wave M is done** (2026-11-30): `v2-tauri` was rebuilt on current `main`. Waves 0, C, B1
 and M are complete; next are Wave A (Tauri shell, needs Rust) and B2 (DiskAdapter, now
-unblocked: docs folder `/Users/dp/prettywritings`). **Drew's priority (2026-12-02): the Mac
+unblocked: docs folder `/Users/dp/prettywritings`). **Wave A is done (2026-12-02):** the Mac app
+window runs with `npm run tauri dev` on `v2-tauri`. Next is B2. **Drew's priority (2026-12-02): the Mac
 app, disk storage, and Substack draft sync (Phase 2a), in that order.** Obsidian is later.
 
 **The `v2-tauri` work lives in a worktree:** `.claude/worktrees/v2-tauri` (excluded via
@@ -24,6 +25,18 @@ is stale; the up-to-date one is on `v2-tauri`.
 
 ## Latest work
 0. **2026-12-02 (this session):**
+   - **v2 Wave A: Tauri shell** (`79b5297..41a3f97` on `v2-tauri`, plan
+     `docs/superpowers/plans/2026-12-02-v2-wave-a.md`). Subagent-built, two tasks, a review
+     per task and an Opus whole-branch review. Identifier `com.drewparrish.prettywriter`
+     (never change). JS fs access limited to `~/prettywritings` (+ `.prettywriter/`, not
+     `.git`). ⌘-click opens the browser; the app never navigates away from itself.
+     `npm run smoke` runs checks inside the real window (run it twice on a fresh Mac).
+     Tests: Rust 8, convert 92, storage 16, codec 28. Rust 1.100.1 installed.
+   - **Found by the final review (in the v2 plan now):** Export does nothing in the Mac app
+     yet (Wave D); ⌘Q may drop the last second of typing (B2 handles close); code from esm.sh
+     can reach the fs API (vendor CodeMirror before B2 holds live data); and **Drew's real
+     writing is in Safari's localStorage, which the Mac app can't read**, so B2 needs an
+     "export all" in the web app plus an import in the Mac app.
    - **Unreadable saved projects lock the editor** (`7662f34` on `v2-tauri`, option 2):
      read-only for the session, text still selectable and copyable, the warning stays in
      the status line, programmatic edits dropped too. `lockEditing()`; storage tests 16.
@@ -91,12 +104,17 @@ is stale; the up-to-date one is on `v2-tauri`.
    - **Layout:** pixel-identical to before. Code: `// === ENDNOTES PANEL ===`.
 
 ## Next steps
-1. **Install Rust** (`rustup`, plus the Xcode Command Line Tools) for Wave A, the Tauri shell.
-   `rustc`/`cargo` weren't on the Mac on 2026-12-02. Then write the Wave A task plan.
+1. **Drew: manual check of the Mac app** (in the worktree: `npm install` once, then
+   `npm run tauri dev`): type a few words, ⌘-click a link (opens Safari, app stays), quit
+   with ⌘Q and relaunch (words still there); then type a sentence and ⌘Q within a second
+   (is it there?); try one Export (expected to do nothing yet). Don't do real writing in it
+   until B2.
 2. **Push `v2-tauri` to origin?** [Drew] It has never been pushed; pushing only backs it up.
    Never merge it into `main` until GitHub Pages is reconfigured (it moves the app into `app/`).
-3. **Wave B2 (DiskAdapter)** over `/Users/dp/prettywritings`: an unreadable file locks only
-   that document; warn if a folder in iCloud is chosen.
+3. **Wave B2 (DiskAdapter)** over `/Users/dp/prettywritings`: write its task plan first. The
+   v2 plan's B2 list now includes the Safari → Mac app migration, the close/⌘Q flush,
+   a persisted scope for picked folders, and a fixture folder for tests. Consider vendoring
+   CodeMirror (Wave D item) first.
 4. **`v2-tauri` parity:** the failed-save lock is on `main` only. Port it to the storage
    adapter (a write that throws → `lockEditing`) when cherry-picking; the change won't apply
    cleanly, since v2 has no `saveProjects()`.
