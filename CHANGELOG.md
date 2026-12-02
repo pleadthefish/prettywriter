@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02 — The editor locks instead of losing your writing
+
+- **If your saved projects can't be read, nothing overwrites them.** Before, the app
+  started fresh and its first save wrote over them, so every document was lost. Now
+  the stored projects are left alone, and the editor goes read-only with
+  "Saved projects couldn't be read. Editing is off until this is fixed."
+- **If saving fails** (for example, the browser's storage is full), the editor goes
+  read-only too, with "Couldn't save. Editing is off; copy your text somewhere safe."
+  Before, the app kept taking your typing without saving it.
+- While locked you can still read, select and copy the text and open other documents.
+  The message stays where the word count usually is.
+
 ## 2026-11-30 — Fix: dragging a folder into its own subfolder lost it
 
 - **Dropping a folder onto a folder inside it no longer deletes it.** Before, the

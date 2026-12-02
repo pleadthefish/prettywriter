@@ -27,7 +27,9 @@ is stale; the up-to-date one is on `v2-tauri`.
    - **Unreadable saved projects lock the editor** (`7662f34` on `v2-tauri`, option 2):
      read-only for the session, text still selectable and copyable, the warning stays in
      the status line, programmatic edits dropped too. `lockEditing()`; storage tests 16.
-     `main` still has v1's behavior (overwrites unreadable data); not fixed there.
+     **Also on `main` and live:** unreadable projects are never overwritten and lock the
+     editor; a failed save (e.g. storage full) locks it too, with "Couldn't save. Editing is
+     off; copy your text somewhere safe." Tests in `// === SAVE LOCK ===`, convert 92.
    - **Docs folder decided:** `/Users/dp/prettywritings` (exists, empty), outside iCloud and
      the Obsidian vault. Recorded in the v2 plan, the publishing spec and CLAUDE.md.
 1. **v2 Wave M: `v2-tauri` rebuilt on `main`** (2026-11-30, `e83e766..69e4301` on `v2-tauri`).
@@ -95,24 +97,27 @@ is stale; the up-to-date one is on `v2-tauri`.
    Never merge it into `main` until GitHub Pages is reconfigured (it moves the app into `app/`).
 3. **Wave B2 (DiskAdapter)** over `/Users/dp/prettywritings`: an unreadable file locks only
    that document; warn if a folder in iCloud is chosen.
-4. **Backups of `/Users/dp/prettywritings` are manual** until the app commits and pushes
+4. **`v2-tauri` parity:** the failed-save lock is on `main` only. Port it to the storage
+   adapter (a write that throws → `lockEditing`) when cherry-picking; the change won't apply
+   cleanly, since v2 has no `saveProjects()`.
+5. **Backups of `/Users/dp/prettywritings` are manual** until the app commits and pushes
    itself (Phase 1 ledger). Decide when B2 lands: auto-commit on save, or on a timer?
-5. **Toward Substack draft push (Phase 2a):** Wave A → B2 → P (Rust-side HTTP, Keychain) →
+6. **Toward Substack draft push (Phase 2a):** Wave A → B2 → P (Rust-side HTTP, Keychain) →
    2a. Write a task plan per wave when it starts (`superpowers:writing-plans`), as for Wave M.
    B2 checklist from the review: call-order queue, `onCloseRequested` flush, visible write
    errors, honor `projectsError`, read `expanded` from the tree, a recording fake adapter to
    test the arguments sent to `storage`.
-6. **Drew tests the 2026-11-25 changes in the Safari Dock app** [?] (not confirmed done):
+7. **Drew tests the 2026-11-25 changes in the Safari Dock app** [?] (not confirmed done):
    ⌃⌃ in fullscreen; ⌃⌘F (macOS may take it); typing `[^1]`; the Endnotes toggle; ⌘F Find.
    If ⌃⌃ does nothing, check whether macOS Dictation is set to "Press Control Key Twice".
-7. **v1 bugs found by the review, not fixed** (on `main` and `v2-tauri`):
+8. **v1 bugs found by the review, not fixed** (on `main` and `v2-tauri`):
    - a brand-new user never gets the manual first: `initializeDefaultProject()` sets
      `currentProjectId` before init's first-visit branch, so `hasVisited` is never written and
      the manual opens on the *second* visit instead of their draft;
    - clicking Save before `init()` finishes (CodeMirror can take up to 8 s) might overwrite
      saved data [?] (not confirmed by probe);
    - deleting a folder that holds the open document leaves typing with nowhere to save.
-8. Optional cleanup: delete `v2-tauri-old` once Drew is happy with the rebuild; delete the
+9. Optional cleanup: delete `v2-tauri-old` once Drew is happy with the rebuild; delete the
    merged local `writing-polish` branch.
 
 ## Open questions
@@ -123,7 +128,6 @@ is stale; the up-to-date one is on `v2-tauri`.
     settled.
 - Does ⌃⌘F behave well in the Dock app, or does macOS take it? [?]
 - **Obsidian access** to the docs (mirror into the vault, or symlink): explore later (Drew).
-- **Fix v1's overwrite of unreadable data on `main`?** Offered 2026-12-02, not answered.
 - **Native Substack footnotes before Phase 2a?** A bookmarklet run in the Substack editor
   could turn ¹ references into native footnotes via the editor's `insertFootnote()` (as
   Dynomight's linked Playwright script does), but it relies on Substack internals. Offered
@@ -139,7 +143,8 @@ is stale; the up-to-date one is on `v2-tauri`.
   to the private `github.com/pleadthefish/prettywritings`. First commit: README + `.gitignore`.
 - **Priority (2026-12-02, Drew):** Mac app → disk storage → Substack draft sync.
 - **Unreadable saved projects (2026-12-02, Drew):** option 2, lock the editor for the
-  session rather than let typing that can't be saved be lost.
+  session rather than let typing that can't be saved be lost. Shipped to the live app too,
+  and extended to failed saves (Drew).
 - **Substack push before the ledger (2026-12-02, Drew):** Phase 2a comes before Phase 1,
   against the spec's order. Push-only doesn't need the merge base; guard against
   overwriting Substack-side edits by checking the draft's update time against

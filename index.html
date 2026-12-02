@@ -1819,6 +1819,9 @@
         const CM_TIMEOUT_MS = 8000;
 
         let cmView = null;   // EditorView when CodeMirror is active
+        let editingLocked = false;   // set by lockEditing(); the message stays in the status line
+        let lockMessage = '';
+        let projectsUnreadable = false;  // saved projects exist but can't be read: never write over them
         let CM = null;       // loaded CodeMirror modules: { state, view, language, markdown, commands, search }
         const pwCMExtensions = [];  // extra extensions (live preview) added before the view is built
 
@@ -2182,6 +2185,13 @@
                 doc: text,
                 selection: EditorSelection.cursor(text.length),
                 extensions: [
+                    // Locked (lockEditing): the text can be read, selected and copied, never changed.
+                    // The filter also catches edits dispatched by code (paste, ⌘⇧6, Enter, Tab);
+                    // setEditorText() replaces the state, so opening a document still works.
+                    EditorState.readOnly.of(editingLocked),
+                    EditorState.transactionFilter.of(function(tr) {
+                        return editingLocked && tr.docChanged ? [] : tr;
+                    }),
                     // While Projects/History panels are open, their document-level key
                     // handlers own the keyboard; CodeMirror must not also act on keys.
                     Prec.highest(EditorView.domEventHandlers({
@@ -2268,6 +2278,16 @@
             } else {
                 editor.value = text;
             }
+        }
+
+        // Nothing typed from now on could be saved (projects unreadable, or a save failed),
+        // so the editor goes read-only for the session and the status line keeps `message`.
+        function lockEditing(message) {
+            editingLocked = true;
+            lockMessage = message;
+            editor.readOnly = true;
+            if (cmView) setEditorText(getEditorText());
+            updateWordCount();
         }
 
         function focusEditor() {
@@ -3665,7 +3685,7 @@ async function init() {
 
         function setupTypingSounds() {
             editorDom().addEventListener('keydown', function(e) {
-                if (!soundEnabled || e.metaKey || e.ctrlKey || e.altKey) return;
+                if (!soundEnabled || editingLocked || e.metaKey || e.ctrlKey || e.altKey) return;
 
                 if (e.key === ' ') {
                     playTypeSound('space');
@@ -3947,12 +3967,22 @@ async function init() {
                 console.log('loadProjects - raw saved:', saved ? 'DATA EXISTS' : 'NO DATA');
 
                 if (saved && saved !== 'undefined' && saved !== 'null') {
-                    const parsed = JSON.parse(saved);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(saved);
+                    } catch (e) {
+                        parsed = undefined;
+                    }
+                    if (!Array.isArray(parsed)) {
+                        // Unreadable: leave the stored value alone and stop all writes to it
+                        console.error('❌ Saved projects could not be read; editing is off');
+                        projectsUnreadable = true;
+                        lockEditing(UNREADABLE_MESSAGE);
+                        projects = [];
+                    } else if (parsed.length > 0) {
                         projects = parsed;
                         console.log('✓ Loaded', projects.length, 'projects from storage');
                     } else {
-                        console.log('⚠ Parsed data invalid, staying empty');
                         projects = [];
                     }
                 } else {
@@ -3978,12 +4008,18 @@ async function init() {
             }
         }
 
+        const UNREADABLE_MESSAGE = "Saved projects couldn't be read. Editing is off until this is fixed.";
+        const SAVE_FAILED_MESSAGE = "Couldn't save. Editing is off; copy your text somewhere safe.";
+
         function saveProjects() {
+            if (projectsUnreadable) return;  // never overwrite projects we couldn't read
             try {
                 localStorage.setItem('projects', JSON.stringify(projects));
                 localStorage.setItem('currentProjectId', currentProjectId);
             } catch (e) {
+                // Storage full or unavailable: stop taking typing that can't be kept
                 console.error('Error saving projects:', e);
+                lockEditing(SAVE_FAILED_MESSAGE);
             }
         }
 
@@ -5019,6 +5055,10 @@ async function init() {
         }
 
         function updateWordCount() {
+            if (editingLocked) {
+                wordCountEl.textContent = lockMessage;
+                return;
+            }
             const text = getEditorText().trim();
             const words = text ? text.split(/\s+/).length : 0;
             wordCountEl.textContent = `${words} word${words !== 1 ? 's' : ''}`;

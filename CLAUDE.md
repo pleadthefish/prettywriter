@@ -87,7 +87,10 @@ Key areas in the script, by feature:
   `createNewFolder()`, `renderProjects()`, `handleProjectsKeyboard()`, drag-and-drop handlers
 - **Title editing:** `setupProjectTitleEditing()` — click title to rename inline
 - **History:** `addToHistory()`, `renderHistory()`, `handleHistoryKeyboard()`
-- **Saving:** `manualSave()` (⌘S), `saveCurrentProject()` (autosave on input)
+- **Saving:** `manualSave()` (⌘S), `saveCurrentProject()` (autosave on input). `saveProjects()`
+  is the only writer of `projects`. If saved projects can't be parsed (`projectsUnreadable`) it
+  never writes, and if a write throws, `lockEditing()` makes the editor read-only for the
+  session with the message kept in the status line (`updateWordCount()`).
 - **Backgrounds:** `changeBackground()`
 - **Print shop:** `openPrintShop()`, `selectPhoto()`, `selectSize()`, lightbox functions
 - **Export:** `exportAs()`, `exportTXT()`, `exportMarkdown()`, `exportHTML()` → `buildExportHtml()`,
@@ -99,7 +102,8 @@ Key areas in the script, by feature:
 - **Copy & paste:** `// === COPY & PASTE ===` — `copyRichText()` (⌃⌘C) writes text/html + the
   Markdown; `flashStatus()` shows a message in the word-count spot.
 - **Tests:** `tests/convert.html` runs the app in an iframe and tests the converter, copy and paste,
-  plus the projects tree (`// === PROJECTS TREE ===` in `tests/convert-tests.js`).
+  plus the projects tree (`// === PROJECTS TREE ===` in `tests/convert-tests.js`) and the
+  editor lock (`// === SAVE LOCK ===`, last: it reloads the app and restores localStorage).
   Serve the folder, then run it headless:
   `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=30000 --dump-dom http://localhost:8000/tests/convert.html`
   (look for `DONE n passed, 0 failed`).

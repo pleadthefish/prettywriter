@@ -434,4 +434,79 @@ test('dropping a folder into its own subfolder keeps everything', function() {
     }
 });
 
+// === SAVE LOCK ===
+// Last in the file: these lock the editor, and the final test reloads the app.
+
+const LOCK_UNREADABLE = "Saved projects couldn't be read. Editing is off until this is fixed.";
+const LOCK_SAVE_FAILED = "Couldn't save. Editing is off; copy your text somewhere safe.";
+
+// Loads `src` (default: a fresh copy of the app). about:blank first unloads the app,
+// so its own saves can't land after the test writes localStorage.
+function reloadApp(src) {
+    const frame = document.getElementById('app');
+    return new Promise(function(resolve) {
+        frame.addEventListener('load', function onLoad() {
+            frame.removeEventListener('load', onLoad);
+            w = frame.contentWindow;
+            resolve();
+        });
+        frame.src = src || '../index.html?t=' + Date.now();
+    });
+}
+
+// Typing, Enter and code-dispatched edits (paste, ⌘⇧6) must all be dropped
+function assertEditorLocked(message) {
+    const view = w.getEditorView();
+    const before = w.getEditorText();
+    eq(view.state.readOnly, true);
+    view.dispatch({ changes: { from: 0, insert: 'typed' }, userEvent: 'input.type' });
+    view.dispatch(view.state.replaceSelection('\n'));
+    eq(w.getEditorText(), before);
+    w.updateWordCount();
+    eq(w.document.getElementById('wordCount').textContent, message);
+}
+
+test('a failed save locks the editor and keeps the warning', async function() {
+    eq(w.getEditorView().state.readOnly, false);
+    const proto = w.Storage.prototype;
+    const setItem = proto.setItem;
+    proto.setItem = function() { throw new Error('QuotaExceededError'); };
+    try {
+        w.saveProjects();
+    } finally {
+        proto.setItem = setItem;
+    }
+    assertEditorLocked(LOCK_SAVE_FAILED);
+    w.flashStatus('Copied');
+    await sleep(2300);
+    eq(w.document.getElementById('wordCount').textContent, LOCK_SAVE_FAILED);
+});
+
+test('unreadable saved projects are never overwritten and lock the editor', async function() {
+    const saved = {};
+    for (let i = 0; i < localStorage.length; i++) {
+        saved[localStorage.key(i)] = localStorage.getItem(localStorage.key(i));
+    }
+    try {
+        await reloadApp('about:blank');
+        localStorage.setItem('projects', '{not json');
+        await reloadApp();
+        const ready = await waitFor(function() {
+            return w.document.querySelector('.cm-editor') &&
+                w.document.getElementById('wordCount').textContent === LOCK_UNREADABLE;
+        }, 15000);
+        if (!ready) throw new Error('app did not show the unreadable warning');
+        assertEditorLocked(LOCK_UNREADABLE);
+        w.saveCurrentProject();
+        w.saveProjects();
+        await sleep(300);
+        eq(localStorage.getItem('projects'), '{not json');
+    } finally {
+        await reloadApp('about:blank');
+        localStorage.clear();
+        Object.keys(saved).forEach(function(key) { localStorage.setItem(key, saved[key]); });
+        await reloadApp();
+    }
+});
+
 window.addEventListener('load', run);
