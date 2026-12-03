@@ -104,11 +104,10 @@ is stale; the up-to-date one is on `v2-tauri`.
    - **Layout:** pixel-identical to before. Code: `// === ENDNOTES PANEL ===`.
 
 ## Next steps
-1. **Drew: manual check of the Mac app** (in the worktree: `npm install` once, then
-   `npm run tauri dev`): type a few words, ⌘-click a link (opens Safari, app stays), quit
-   with ⌘Q and relaunch (words still there); then type a sentence and ⌘Q within a second
-   (is it there?); try one Export (expected to do nothing yet). Don't do real writing in it
-   until B2.
+1. **Write the Wave B2 task plan** (see 3). Drew's Wave A manual check (2026-12-03): typing,
+   ⌘-click links (open in Safari, app stays) and relaunch persistence all work; Export does
+   nothing yet (Wave D, expected); **⌘Q under a second after typing loses a word or two**
+   (B2 must flush on quit).
 2. **Push `v2-tauri` to origin?** [Drew] It has never been pushed; pushing only backs it up.
    Never merge it into `main` until GitHub Pages is reconfigured (it moves the app into `app/`).
 3. **Wave B2 (DiskAdapter)** over `/Users/dp/prettywritings`: write its task plan first. The
